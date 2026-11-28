@@ -23,6 +23,14 @@ import {
 import { conversion } from "@/lib/conversion-events";
 import { GuestAuthSheet, claimPath } from "@/components/guest/guest-auth-sheet";
 import { browserSignedIn } from "@/lib/funnel-client";
+import { metaDraftChanged, metaEditorOpened, metaFinishAction } from "@/lib/meta/client";
+import type { FinishAction } from "@/lib/meta/shared";
+
+/** The design's own sample items (the template defaults genuine customization is measured against) and its id. */
+function templateOf(doc: LayoutDocument): { items: { name: string; price: string }[]; id: string } {
+  const design = designById(doc.design ?? "");
+  return design ? { items: design.sample.sections.flatMap((s) => s.items), id: design.id } : { items: [], id: "custom" };
+}
 
 type Phase = "loading" | "resume" | "gallery" | "editor";
 
@@ -106,6 +114,8 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
     // A refresh (or coming back) should resume this menu, not start the design or demo hand-off again.
     if (location.search) history.replaceState(history.state, "", location.pathname);
     conversion("guest_editor_opened", { detail: source }, { oncePerPage: true });
+    // Meta (no-op unless enabled + consented): once per draft, `<draft>:editor_opened`.
+    metaEditorOpened(d.draftId, source, source === "demo" || !!designParam);
     // A sign-up that was interrupted (closed sheet, refresh) comes back to the same choice.
     if (d.intent) setSheet(d.intent);
   }
@@ -130,6 +140,9 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
     const next: GuestDraft = { ...d, document: doc, name };
     if (!d.edited) { next.edited = true; conversion("guest_customization_started", { design: doc.design ?? doc.template ?? "" }); }
     commit(next, 400);
+    // Meta MenuCreationStarted (no-op unless enabled + consented): first change that really customizes an item.
+    const tpl = templateOf(doc);
+    metaDraftChanged(d.draftId, doc, tpl.items, tpl.id);
   }, [commit]);
   // Save at once when the page is hidden (tab switch, app switch, navigation): nothing waits on the debounce.
   useEffect(() => {
@@ -163,8 +176,17 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
   }, [draft?.document]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- account actions
+  /** Meta MenuCreationCompleted check on a finish action (no-op unless enabled + consented). */
+  function metaFinish(action: FinishAction) {
+    const d = draftRef.current;
+    const doc = latest.current?.doc ?? d?.document;
+    if (!d || !doc) return;
+    const tpl = templateOf(doc);
+    metaFinishAction(d.draftId, doc, tpl.items, tpl.id, action);
+  }
   function ask(action: GuestAction) {
     conversion("guest_action_clicked", { detail: action });
+    metaFinish(action);
     if (draftRef.current) commit({ ...draftRef.current, intent: action });
     // Already signed in on this browser: no sheet, straight to saving it in the account.
     if (browserSignedIn()) { if (saveTimer.current) clearTimeout(saveTimer.current); void saveGuestDraft({ ...draftRef.current!, intent: action }).then(() => location.assign(claimPath(action))); return; }
@@ -176,6 +198,7 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
   }
   function preview() {
     conversion("guest_menu_previewed", {}, { oncePerPage: true });
+    metaFinish("preview");
     setDone(true);
   }
 
