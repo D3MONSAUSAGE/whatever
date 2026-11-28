@@ -33,7 +33,7 @@ const COPY = {
   },
 } as const;
 
-export function MetaConsent({ pixel, capi }: { pixel: boolean; capi: boolean }) {
+export function MetaConsent({ pixel, capi, ldu }: { pixel: boolean; capi: boolean; ldu: boolean }) {
   const pathname = usePathname() ?? "/";
   const locale = useLocaleCode();
   const c = COPY[locale === "es" ? "es" : "en"];
@@ -41,7 +41,7 @@ export function MetaConsent({ pixel, capi }: { pixel: boolean; capi: boolean }) 
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    configureMeta({ pixel, capi });
+    configureMeta({ pixel, capi, ldu });
     window.__pkMetaUi = true;
     window.dispatchEvent(new Event(META_UI_EVENT));
     const stopSink = registerConversionSink((event, props) => {
@@ -60,7 +60,7 @@ export function MetaConsent({ pixel, capi }: { pixel: boolean; capi: boolean }) 
       window.dispatchEvent(new Event(META_UI_EVENT));
       configureMeta(null);
     };
-  }, [pixel, capi]);
+  }, [pixel, capi, ldu]);
 
   useEffect(() => {
     if (!ready) return;

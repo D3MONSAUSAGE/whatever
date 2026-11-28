@@ -2,14 +2,14 @@
  * Meta Conversions API sender (server only). See docs/META_TRACKING.md for exactly what is sent.
  *
  * - Token: META_CAPI_ACCESS_TOKEN (server env only). It is put in the request URL as Meta documents, and that URL is
- *   never logged. Optional META_TEST_EVENT_CODE (Events Manager → Test events); leave it empty in Production.
+ *   never logged. Optional META_TEST_EVENT_CODE (Events Manager → Test events) is ignored on Production deployments.
  * - user_data is minimal: client_ip_address + client_user_agent from the consenting request, the _fbp/_fbc cookies
  *   when present, and external_id = SHA-256 of the Supabase user id (CompleteRegistration only). No email, phone,
  *   name or any menu/business content. custom_data is allowlist-only (lib/meta/shared.ts).
  * - The event (including event_time) is built once, so a retry is byte-identical and Meta deduplicates it.
  */
 import { createHash } from "node:crypto";
-import { META_PIXEL_ID, isAllowedPixelId, type CustomData, type MetaEventName } from "@/lib/meta/shared";
+import { LDU, META_PIXEL_ID, isAllowedPixelId, isProductionEnv, lduOn, type CustomData, type MetaEventName } from "@/lib/meta/shared";
 
 export const DEFAULT_GRAPH_VERSION = "v27.0";
 
@@ -33,6 +33,10 @@ export type CapiEvent = {
   event_source_url: string;
   user_data: CapiUserData;
   custom_data?: CustomData;
+  /** Limited Data Use (see LDU in lib/meta/shared.ts). */
+  data_processing_options?: string[];
+  data_processing_options_country?: number;
+  data_processing_options_state?: number;
 };
 
 export function buildCapiEvent(input: {
@@ -72,9 +76,19 @@ export function capiToken(env: CapiEnv = process.env): string | null {
   return t ? t : null;
 }
 
-export function capiBody(ev: CapiEvent, env: CapiEnv = process.env): { data: CapiEvent[]; test_event_code?: string } {
+/** The test event code, only when set and never on a Production deployment. */
+export function testEventCode(env: CapiEnv = process.env): string | null {
+  if (isProductionEnv(env)) return null;
   const code = (env.META_TEST_EVENT_CODE ?? "").trim();
-  return code ? { data: [ev], test_event_code: code } : { data: [ev] };
+  return code ? code : null;
+}
+
+export function capiBody(ev: CapiEvent, env: CapiEnv = process.env): { data: CapiEvent[]; test_event_code?: string } {
+  const event: CapiEvent = lduOn(env)
+    ? { ...ev, data_processing_options: [...LDU.options], data_processing_options_country: LDU.country, data_processing_options_state: LDU.state }
+    : { ...ev, data_processing_options: [] };
+  const code = testEventCode(env);
+  return code ? { data: [event], test_event_code: code } : { data: [event] };
 }
 
 export function capiEndpoint(env: CapiEnv = process.env): string {
@@ -117,4 +131,18 @@ export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?:
     }
     await sleep(waits[attempt]);
   }
+}
+
+/**
+ * Preview-only escape hatch for testing CompleteRegistration in Events Manager with a team test inbox. Active only when
+ * the deployment is NOT Production, META_TEST_EVENT_CODE is set (so every server event lands in Test events), and
+ * META_ALLOW_INTERNAL_TEST is "1"/"true"/"on". Even then it only lets through internal-domain addresses whose local
+ * part contains "+metatest"; developer accounts, comp accounts and analytics exclusions stay excluded.
+ */
+export function internalTestAllowed(email: string | null | undefined, env: CapiEnv = process.env): boolean {
+  if (isProductionEnv(env) || !testEventCode(env)) return false;
+  const flag = (env.META_ALLOW_INTERNAL_TEST ?? "").trim().toLowerCase();
+  if (flag !== "1" && flag !== "true" && flag !== "on") return false;
+  const local = (email ?? "").split("@")[0]?.toLowerCase() ?? "";
+  return local.includes("+metatest");
 }

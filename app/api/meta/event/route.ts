@@ -4,7 +4,7 @@ import { allow, clientIp, json } from "@/lib/server/http";
 import { db } from "@/lib/server/supabase";
 import { metaFlags } from "@/lib/meta/shared";
 import { decideMetaEvent, type VerifiedUser } from "@/lib/server/meta-event";
-import { sendCapi } from "@/lib/server/meta-capi";
+import { internalTestAllowed, sendCapi } from "@/lib/server/meta-capi";
 import { internalDomains } from "@/lib/server/dev-analytics/exclusions";
 
 export const runtime = "nodejs";
@@ -59,7 +59,8 @@ async function verifyUser(token: string): Promise<VerifiedUser | null> {
   if (error || !data.user) return null;
   const u = data.user;
   const domain = (u.email ?? "").split("@")[1]?.toLowerCase() ?? "";
-  let internal = !!domain && internalDomains().includes(domain);
+  // Internal domains are excluded, except Preview test addresses (internalTestAllowed: never on Production).
+  let internal = !!domain && internalDomains().includes(domain) && !internalTestAllowed(u.email);
   if (!internal) {
     const [dev, acct] = await Promise.all([
       db().from("developer_users").select("user_id").eq("user_id", u.id).maybeSingle(),

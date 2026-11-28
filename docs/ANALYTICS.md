@@ -1,7 +1,7 @@
 # Analytics and onboarding (M8): privacy, retention, cost
 
 ## What is collected
-All data is per account and only about the business's own screens and content. Nothing is collected about the people who walk past a screen. There are no cookies, no device fingerprints, and no third-party analytics.
+All data is per account and only about the business's own screens and content. Nothing is collected about the people who walk past a screen. The account analytics below use no cookies and no device fingerprints. Separately, the website uses HeyCatch product analytics (cookie, skipped under DNT/GPC; docs/ANALYTICS_EVENTS.md) and, only after a visitor clicks "Allow" in the marketing-cookie banner, Meta Pixel + Conversions API with Limited Data Use (docs/META_TRACKING.md; off unless `META_PIXEL_ENABLED` / `META_CAPI_ENABLED` are on). None of them run on the dashboard, TV player or pairing pages.
 
 | Data | Where it comes from | Table |
 |---|---|---|

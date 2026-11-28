@@ -7,7 +7,7 @@ import {
   metaActive, metaEventId, metaFlags, stripUrl, validEventId,
 } from "@/lib/meta/shared";
 import { decideMetaEvent, type DecideDeps } from "@/lib/server/meta-event";
-import { buildCapiEvent, capiBody, sendCapi, sha256 } from "@/lib/server/meta-capi";
+import { buildCapiEvent, capiBody, internalTestAllowed, sendCapi, sha256 } from "@/lib/server/meta-capi";
 
 const DRAFT = "3f1c2b4a-9d8e-4f7a-8b6c-5d4e3f2a1b0c";
 const USER = "5b1f0c2e-1111-4222-8333-944455556666";
@@ -33,9 +33,11 @@ const started = (custom: Record<string, unknown> = { trigger: "item_changed", te
 const req = (body: unknown, h = headers()) => ({ headers: h, url: "https://pekkotv.com/api/meta/event", body, ip: "203.0.113.9" });
 
 describe("flags and pixel guard", () => {
-  it("is off unless a flag is exactly 'true'", () => {
-    for (const v of [undefined, "", "1", "on", "yes", "TRUE ", "false"]) expect(flagOn(v), String(v)).toBe(v === "TRUE ");
-    expect(metaFlags({})).toEqual({ pixel: false, capi: false });
+  it("is off unless a flag is 'true' or 'on'", () => {
+    for (const v of [undefined, "", "1", "yes", "false", "off"]) expect(flagOn(v), String(v)).toBe(false);
+    for (const v of ["true", "TRUE ", "on", " On"]) expect(flagOn(v), v).toBe(true);
+    expect(metaFlags({})).toEqual({ pixel: false, capi: false, ldu: true });
+    expect(metaFlags({ META_PIXEL_ENABLED: "on", META_CAPI_ENABLED: "on", META_LDU: "off" })).toEqual({ pixel: true, capi: true, ldu: false });
     expect(metaActive(metaFlags({}))).toBe(false);
     expect(metaActive(metaFlags({ META_CAPI_ENABLED: "true" }))).toBe(true);
   });
@@ -171,10 +173,25 @@ describe("what reaches Meta", () => {
     expect(ev.user_data.fbc).toBe("fb.1.1795900000000.AbC_123"); // fbclid case preserved
     expect(ev.custom_data).toEqual({ trigger: "item_changed", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true });
   });
-  it("test_event_code only when META_TEST_EVENT_CODE is set", () => {
+  const lduEv = (ev: object) => ({ ...ev, data_processing_options: ["LDU"], data_processing_options_country: 0, data_processing_options_state: 0 });
+  it("test_event_code only when META_TEST_EVENT_CODE is set, and never on Production", () => {
     const ev = buildCapiEvent({ name: "PageView", eventId: `pv:${PV}`, url: "https://pekkotv.com/", nowMs: 1e12, ip: null, ua: UA, fbp: null, fbc: null, custom: {} });
-    expect(capiBody(ev, {})).toEqual({ data: [ev] });
-    expect(capiBody(ev, { META_TEST_EVENT_CODE: "TEST123" })).toEqual({ data: [ev], test_event_code: "TEST123" });
+    expect(capiBody(ev, {})).toEqual({ data: [lduEv(ev)] });
+    expect(capiBody(ev, { META_TEST_EVENT_CODE: "TEST123", VERCEL_ENV: "preview" })).toEqual({ data: [lduEv(ev)], test_event_code: "TEST123" });
+    expect(capiBody(ev, { META_TEST_EVENT_CODE: "TEST123", VERCEL_ENV: "production" })).toEqual({ data: [lduEv(ev)] });
+  });
+  it("Limited Data Use on every CAPI event (country 0 / state 0) unless META_LDU=off", () => {
+    const ev = buildCapiEvent({ name: "PageView", eventId: `pv:${PV}`, url: "https://pekkotv.com/", nowMs: 1e12, ip: null, ua: UA, fbp: null, fbc: null, custom: {} });
+    expect(capiBody(ev, {}).data[0]).toMatchObject({ data_processing_options: ["LDU"], data_processing_options_country: 0, data_processing_options_state: 0 });
+    expect(capiBody(ev, { META_LDU: "off" }).data[0].data_processing_options).toEqual([]);
+  });
+  it("internal test override: Preview + test code + flag + '+metatest' only", () => {
+    const env = { VERCEL_ENV: "preview", META_TEST_EVENT_CODE: "TEST1", META_ALLOW_INTERNAL_TEST: "on" };
+    expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", env)).toBe(true);
+    expect(internalTestAllowed("qa@mail.grokbot.com", env)).toBe(false);
+    expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, VERCEL_ENV: "production" })).toBe(false);
+    expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_TEST_EVENT_CODE: "" })).toBe(false);
+    expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_ALLOW_INTERNAL_TEST: "" })).toBe(false);
   });
 });
 
@@ -209,22 +226,32 @@ describe("CAPI sender", () => {
   });
 });
 
-describe("genuine customization (MenuCreationStarted / Completed)", () => {
-  const tpl = [{ name: "Burrata", price: "$16" }, { name: "Charred octopus", price: "$19" }, { name: "Beef tartare", price: "$18" }];
-  const doc = (items: { name: string; price: string }[]) => ({ sections: [{ items }] });
-  it("template content never counts", () => {
-    expect(customization(doc(tpl), tpl).customized).toBe(0);
-    expect(customization(doc(tpl.map((i) => ({ ...i, name: ` ${i.name.toUpperCase()} ` }))), tpl).customized).toBe(0);
+describe("meaningful customization (MenuCreationStarted / Completed)", () => {
+  const items = [{ name: "Burrata", price: "$16" }, { name: "Charred octopus", price: "$19" }, { name: "Beef tartare", price: "$18" }];
+  const tpl = { title: "Tonight", subtitle: "Small plates", featureTitle: "Happy hour", sections: [{ name: "Starters", items }] };
+  const withItems = (it: { name: string; price: string; imageMediaId?: string }[]) => ({ ...tpl, sections: [{ name: "Starters", items: it }] });
+  it("the untouched template (or whitespace/case, clearing, stock photos) never counts", () => {
+    expect(customization(tpl, tpl)).toMatchObject({ meaningful: false, customized: 0, trigger: null });
+    expect(customization(withItems(items.map((i) => ({ ...i, name: ` ${i.name.toUpperCase()} ` }))), tpl).meaningful).toBe(false);
+    expect(customization({ ...tpl, title: "", subtitle: " " }, tpl).meaningful).toBe(false);
+    expect(customization({ ...tpl, imageMediaId: "stock-coffee" }, tpl).meaningful).toBe(false);
+    expect(customization({ ...tpl, title: " tonight " }, tpl).meaningful).toBe(false);
   });
   it("a changed price or name counts; an added item needs a name and a price", () => {
-    expect(customization(doc([{ name: "Burrata", price: "$15" }, ...tpl.slice(1)]), tpl)).toMatchObject({ customized: 1, changed: true, added: false });
-    expect(customization(doc([...tpl, { name: "Tacos", price: "" }]), tpl).customized).toBe(0);
-    expect(customization(doc([...tpl, { name: "Tacos", price: "$4" }]), tpl)).toMatchObject({ customized: 1, added: true });
+    expect(customization(withItems([{ name: "Burrata", price: "$15" }, ...items.slice(1)]), tpl)).toMatchObject({ customized: 1, changed: true, trigger: "item_changed" });
+    expect(customization(withItems([...items, { name: "Tacos", price: "" }]), tpl).meaningful).toBe(false);
+    expect(customization(withItems([...items, { name: "Tacos", price: "$4" }]), tpl)).toMatchObject({ customized: 1, added: true, trigger: "item_added" });
   });
-  it("completed needs at least N customized items (provisional N = 3)", () => {
-    expect(MENU_COMPLETED.minCustomizedItems).toBe(3);
-    expect(customization(doc([{ name: "A", price: "1" }, { name: "B", price: "2" }, ...tpl]), tpl).customized).toBeLessThan(3);
-    expect(customization(doc([{ name: "A", price: "1" }, { name: "B", price: "2" }, { name: "C", price: "3" }]), tpl).customized).toBe(3);
+  it("promo / simple boards qualify: edited headline or promo text, or an uploaded photo", () => {
+    expect(customization({ ...tpl, title: "2x1 lattes today" }, tpl)).toMatchObject({ meaningful: true, textChanged: true, trigger: "text_changed" });
+    expect(customization({ ...tpl, featureDetail: "Fri 4–6 pm" }, tpl).trigger).toBe("text_changed");
+    expect(customization({ ...tpl, sections: [{ name: "Drinks", items }] }, tpl).trigger).toBe("text_changed");
+    expect(customization({ ...tpl, imageMediaId: "guest:abc" }, tpl)).toMatchObject({ meaningful: true, trigger: "photo_added" });
+    expect(customization(withItems([{ ...items[0], imageMediaId: "guest:x" }, ...items.slice(1)]), tpl).trigger).toBe("photo_added");
+  });
+  it("no minimum item count for Completed; the finish actions map to the spec values", () => {
+    expect("minCustomizedItems" in MENU_COMPLETED).toBe(false);
+    expect(MENU_COMPLETED.finishActions).toEqual({ save: "save", preview: "preview_full_screen", display: "continue_create_account", share: "continue_create_account", download: "continue_create_account" });
   });
 });
 
@@ -262,7 +289,7 @@ describe("browser side", () => {
   it("flags off (component not rendered): no request, no script, no banner", async () => {
     grant();
     expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
-    client.metaDraftChanged(DRAFT, editedDoc, [], "custom");
+    client.metaDraftChanged(DRAFT, editedDoc, {}, "custom");
     client.metaPageView("/");
     await Promise.resolve();
     expect(fetches).toEqual([]);
@@ -300,17 +327,57 @@ describe("browser side", () => {
     client.configureMeta({ pixel: true, capi: true });
     grant();
     (window as unknown as { fbq: unknown }).fbq = (...a: unknown[]) => { fbq.push(a); };
-    client.metaDraftChanged(DRAFT, { sections: [{ items: [{ name: "Burrata", price: "$16" }] }] }, [{ name: "Burrata", price: "$16" }], "ember-oak");
+    const t = { title: "Tonight", sections: [{ items: [{ name: "Burrata", price: "$16" }] }] };
+    client.metaDraftChanged(DRAFT, t, t, "ember-oak");
     await new Promise((r) => setTimeout(r, 0));
     expect(fetches).toEqual([]); // template content only: no event
-    client.metaDraftChanged(DRAFT, editedDoc, [], "ember-oak");
+    client.metaDraftChanged(DRAFT, editedDoc, {}, "ember-oak");
     await new Promise((r) => setTimeout(r, 0));
-    client.metaDraftChanged(DRAFT, editedDoc, [], "ember-oak");
+    client.metaDraftChanged(DRAFT, editedDoc, {}, "ember-oak");
     await new Promise((r) => setTimeout(r, 0));
     expect(fetches).toHaveLength(1);
     expect(fetches[0].url).toBe("/api/meta/event");
     expect(fetches[0].body).toMatchObject({ event_name: "MenuCreationStarted", event_id: `${DRAFT}:started`, custom: { trigger: "item_added", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true } });
     expect(fbq).toEqual([["trackCustom", "MenuCreationStarted", { trigger: "item_added", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true }, { eventID: `${DRAFT}:started` }]]);
+  });
+  it("Completed: one meaningful edit + a finish action fires once per draft; untouched template never fires", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    grant();
+    (window as unknown as { fbq: unknown }).fbq = (...a: unknown[]) => { fbq.push(a); };
+    const t = { title: "Tonight", sections: [{ items: [{ name: "Burrata", price: "$16" }] }] };
+    client.metaFinishAction(DRAFT, t, t, "ember-oak", "preview");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetches).toEqual([]);
+    const promo = { ...t, title: "2x1 lattes" };
+    client.metaFinishAction(DRAFT, promo, t, "ember-oak", "preview");
+    await new Promise((r) => setTimeout(r, 0));
+    client.metaFinishAction(DRAFT, promo, t, "ember-oak", "save");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetches).toHaveLength(1);
+    expect(fetches[0].body).toMatchObject({ event_name: "MenuCreationCompleted", event_id: `${DRAFT}:completed`, custom: { trigger_action: "preview_full_screen", is_guest: true } });
+    // a reload (fresh module, same localStorage) does not send it again
+    vi.resetModules();
+    const again = await import("@/lib/meta/client");
+    again.configureMeta({ pixel: true, capi: true });
+    again.metaFinishAction(DRAFT, promo, t, "ember-oak", "display");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetches).toHaveLength(1);
+  });
+  it("loads the Pixel with Limited Data Use before init, and turns a landing fbclid into _fbc on Allow", async () => {
+    (location as { href: string }).href = "https://pekkotv.com/?fbclid=AbC_123";
+    const calls: unknown[][] = [];
+    (window as unknown as { fbq?: unknown }).fbq = undefined;
+    client.configureMeta({ pixel: true, capi: true, ldu: true });
+    client.setConsent("granted");
+    expect(doc.cookie).toMatch(/_fbc=fb\.1\.\d{13}\.AbC_123/);
+    client.loadPixel();
+    const q = ((window as unknown as { fbq: { queue: unknown[][] } }).fbq.queue ?? []).map((a) => Array.from(a as ArrayLike<unknown>));
+    calls.push(...q);
+    const iLdu = calls.findIndex((c) => c[0] === "dataProcessingOptions");
+    const iInit = calls.findIndex((c) => c[0] === "init");
+    expect(calls[iLdu]).toEqual(["dataProcessingOptions", ["LDU"], 0, 0]);
+    expect(iLdu).toBeGreaterThanOrEqual(0);
+    expect(iLdu).toBeLessThan(iInit);
   });
   it("does not fire the Pixel when the server refuses", async () => {
     client.configureMeta({ pixel: true, capi: true });
