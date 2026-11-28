@@ -6,6 +6,8 @@ import { HeyCatchIdentity } from "@/components/heycatch-identity";
 import { LocaleProvider } from "@/lib/i18n/locale-context";
 import { getLocale } from "@/lib/i18n/server";
 import { publicAppOrigin } from "@/lib/public-url";
+import { metaActive, metaFlags } from "@/lib/meta/shared";
+import { MetaConsentLoader } from "@/components/meta/meta-consent-loader";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -44,10 +46,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
  */
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
+  // Meta Pixel / Conversions API: rendered only when META_PIXEL_ENABLED or META_CAPI_ENABLED is "true" (default off).
+  const meta = metaFlags();
   return (
     <html lang={locale} className={inter.variable}>
       <body className={`${inter.className} antialiased`}>
-        <LocaleProvider initial={locale}><SignupAttribution /><HeyCatchIdentity />{children}</LocaleProvider>
+        <LocaleProvider initial={locale}><SignupAttribution /><HeyCatchIdentity />{metaActive(meta) ? <MetaConsentLoader pixel={meta.pixel} capi={meta.capi} /> : null}{children}</LocaleProvider>
       </body>
     </html>
   );

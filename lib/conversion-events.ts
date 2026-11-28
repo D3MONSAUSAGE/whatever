@@ -5,10 +5,9 @@
  *  - HeyCatch (per-visitor funnel, anonymous until sign-up, joined to the account by identifyUser);
  *  - the cookieless daily counters (funnel_daily) for the steps listed in COUNTER_STEPS.
  *
- * Ad platforms (Meta) are NOT wired: whether a Meta Pixel / Conversions API exists is being audited separately, so
- * nothing here assumes one. `registerConversionSink` is the single integration point: once the configuration is
- * known, register a sink that maps events with `AD_PLATFORM_MAP` (below), for example to `fbq("track", …)` with an
- * `eventID` equal to the `eventId` passed here, for deduplication with a server-side event.
+ * Meta (Pixel + Conversions API, behind META_PIXEL_ENABLED / META_CAPI_ENABLED, opt-in consent) is delivered on top of
+ * these steps by lib/meta/client.ts with stable, per-draft/per-user event ids (docs/META_TRACKING.md). The random
+ * `eventId` below is NOT used for Meta deduplication.
  *
  * Classification (agreed Nov 28 2026): showing the sign-up sheet is NOT a lead. Prompts, attempts, completions and
  * product engagement are separate events, and only completions and a menu saved to an account are conversions.
@@ -33,20 +32,22 @@ export type ConversionProps = Record<string, string | number | boolean>;
 export type ConversionSink = (event: ConversionEvent, props: ConversionProps & { eventId: string }) => void;
 
 /**
- * Suggested ad-platform mapping, for whoever connects Meta. `null` = don't send (not a conversion). Engagement events
- * are custom events, never Lead. Trial and subscription conversions come from the server (account tables), not here.
+ * Ad-platform mapping (Meta, docs/META_TRACKING.md; spec pekko-tracking-spec_v2 rev 2.2 names). `null` = never sent to
+ * Meta. Meta delivery lives in lib/meta/client.ts and is called from these same funnel steps; the Meta event only
+ * fires when its stricter rule holds (e.g. MenuCreationStarted needs a real item name/price change, not any edit).
+ * Trial and subscription conversions are not sent (see docs/META_TRACKING.md "Not implemented").
  */
-export const AD_PLATFORM_MAP: Record<ConversionEvent, { meta: string | null; custom?: boolean }> = {
-  guest_editor_opened: { meta: null },
+export const AD_PLATFORM_MAP: Record<ConversionEvent, { meta: string | null; custom?: boolean; note?: string }> = {
+  guest_editor_opened: { meta: "GuestEditorOpened", custom: true, note: "once per draft, when a draft opens in the editor (not the bare gallery)" },
   guest_template_selected: { meta: null },
-  guest_customization_started: { meta: "MenuCustomized", custom: true },
-  guest_menu_previewed: { meta: "MenuPreviewed", custom: true },
-  guest_action_clicked: { meta: null },
+  guest_customization_started: { meta: "MenuCreationStarted", custom: true, note: "first change that customizes an item name/price; once per draft" },
+  guest_menu_previewed: { meta: null, note: "finish action for MenuCreationCompleted" },
+  guest_action_clicked: { meta: null, note: "finish action for MenuCreationCompleted" },
   registration_prompted: { meta: null },
-  registration_started: { meta: null },
+  registration_started: { meta: "RegistrationStarted", custom: true, note: "sign-up mode only; once per draft" },
   registration_failed: { meta: null },
-  registration_completed: { meta: "CompleteRegistration" },
-  guest_draft_migrated: { meta: "Lead" },
+  registration_completed: { meta: "CompleteRegistration", note: "new accounts only, from HeyCatch signup_completed (all sign-up paths)" },
+  guest_draft_migrated: { meta: null },
 };
 
 /** Steps also counted by the cookieless daily counter (event + detail allow-list in lib/funnel.ts / migration 0038). */

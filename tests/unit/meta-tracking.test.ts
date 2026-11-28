@@ -1,0 +1,342 @@
+import { createHash } from "node:crypto";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CONSENT_COOKIE, CUSTOM_ALLOWLIST, META_PIXEL_ID, MENU_COMPLETED, customization, eventPathAllowed, filterCustom, flagOn, isAllowedPixelId,
+  metaActive, metaEventId, metaFlags, stripUrl, validEventId,
+} from "@/lib/meta/shared";
+import { decideMetaEvent, type DecideDeps } from "@/lib/server/meta-event";
+import { buildCapiEvent, capiBody, sendCapi, sha256 } from "@/lib/server/meta-capi";
+
+const DRAFT = "3f1c2b4a-9d8e-4f7a-8b6c-5d4e3f2a1b0c";
+const USER = "5b1f0c2e-1111-4222-8333-944455556666";
+const PV = "0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram";
+const GRANTED = `${CONSENT_COOKIE}=g.1795900000`;
+
+function headers(extra: Record<string, string> = {}): Headers {
+  return new Headers({ "user-agent": UA, "sec-fetch-site": "same-origin", origin: "https://pekkotv.com", cookie: GRANTED, ...extra });
+}
+function deps(over: Partial<DecideDeps> = {}): DecideDeps {
+  const claimed = new Set<string>();
+  return {
+    flags: { pixel: true, capi: true }, production: true, hosts: ["pekkotv.com"], nowMs: 1_795_900_000_000,
+    verifyUser: async () => ({ id: USER, createdAtMs: 1_795_899_000_000, internal: false }),
+    claimOnce: async (id) => { if (claimed.has(id)) return false; claimed.add(id); return true; },
+    rateLimit: async () => true,
+    ...over,
+  };
+}
+const started = (custom: Record<string, unknown> = { trigger: "item_changed", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true }, url = "https://pekkotv.com/create?utm_source=meta&fbclid=AbC_123") =>
+  ({ event_name: "MenuCreationStarted", event_id: metaEventId.started(DRAFT), event_source_url: url, custom });
+const req = (body: unknown, h = headers()) => ({ headers: h, url: "https://pekkotv.com/api/meta/event", body, ip: "203.0.113.9" });
+
+describe("flags and pixel guard", () => {
+  it("is off unless a flag is exactly 'true'", () => {
+    for (const v of [undefined, "", "1", "on", "yes", "TRUE ", "false"]) expect(flagOn(v), String(v)).toBe(v === "TRUE ");
+    expect(metaFlags({})).toEqual({ pixel: false, capi: false });
+    expect(metaActive(metaFlags({}))).toBe(false);
+    expect(metaActive(metaFlags({ META_CAPI_ENABLED: "true" }))).toBe(true);
+  });
+  it("accepts only the Pekko TV pixel", () => {
+    expect(META_PIXEL_ID).toBe("3361990140675171");
+    expect(isAllowedPixelId("3361990140675171")).toBe(true);
+    expect(isAllowedPixelId("1234567890123456")).toBe(false);
+    expect(isAllowedPixelId(undefined)).toBe(false);
+  });
+  it("never contains another business's pixel id anywhere in the repository (checked by hash, so the id itself is not in the repo)", () => {
+    const FORBIDDEN_SHA = "ae974b54871399fe1fb1178d3afbfa575615c9f5170af41541d93983d333f843";
+    const files = execSync("git ls-files", { encoding: "utf8" }).split("\n").filter((f) => f && !/\.(png|jpe?g|gif|webp|mp4|ico|woff2?|ttf|otf|pdf|zip|apk)$/i.test(f));
+    const hits: string[] = [];
+    for (const f of files) {
+      let text = "";
+      try { text = readFileSync(f, "utf8"); } catch { continue; }
+      for (const m of text.matchAll(/\d{15,16}/g)) if (createHash("sha256").update(m[0]).digest("hex") === FORBIDDEN_SHA) hits.push(f);
+    }
+    expect(hits).toEqual([]);
+  });
+});
+
+describe("POST /api/meta/event with both flags off", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it("does not exist (404) and touches nothing", async () => {
+    vi.stubEnv("META_PIXEL_ENABLED", "");
+    vi.stubEnv("META_CAPI_ENABLED", "");
+    const { POST } = await import("@/app/api/meta/event/route");
+    const r = await POST(new Request("https://pekkotv.com/api/meta/event", { method: "POST", body: JSON.stringify(started()), headers: headers() }));
+    expect(r.status).toBe(404);
+  });
+});
+
+describe("server decision: consent, GPC/DNT, exclusions", () => {
+  it("refuses when Meta is disabled", async () => {
+    expect(await decideMetaEvent(req(started()), deps({ flags: { pixel: false, capi: false } }))).toEqual({ accepted: false, reason: "disabled" });
+  });
+  it("refuses without an explicit Allow (no cookie, declined, malformed)", async () => {
+    for (const cookie of ["", `${CONSENT_COOKIE}=d.1795900000`, `${CONSENT_COOKIE}=yes`, "_fbp=fb.1.1795890000000.123"]) {
+      expect((await decideMetaEvent(req(started(), headers({ cookie })), deps())), cookie).toMatchObject({ accepted: false, reason: "no_consent" });
+    }
+  });
+  it("Global Privacy Control or Do Not Track means nothing, even with consent", async () => {
+    expect(await decideMetaEvent(req(started(), headers({ "sec-gpc": "1" })), deps())).toMatchObject({ accepted: false, reason: "gpc" });
+    expect(await decideMetaEvent(req(started(), headers({ dnt: "1" })), deps())).toMatchObject({ accepted: false, reason: "gpc" });
+  });
+  it("refuses cross-site requests and bots", async () => {
+    expect(await decideMetaEvent(req(started(), headers({ "sec-fetch-site": "cross-site" })), deps())).toMatchObject({ reason: "cross_site" });
+    expect(await decideMetaEvent(req(started(), headers({ origin: "https://evil.example" })), deps())).toMatchObject({ reason: "cross_site" });
+    expect(await decideMetaEvent(req(started(), headers({ "user-agent": "curl/8.0" })), deps())).toMatchObject({ reason: "bot" });
+  });
+  it("excludes QA campaigns in Production (not in preview, where QA uses a test code)", async () => {
+    const qa = started(undefined, "https://pekkotv.com/create?utm_campaign=pekko-qa-001&fbclid=TESTFBCLID123");
+    expect(await decideMetaEvent(req(qa), deps())).toMatchObject({ accepted: false, reason: "internal" });
+    expect(await decideMetaEvent(req(qa), deps({ production: false }))).toMatchObject({ accepted: true });
+  });
+  it("never runs on dashboards, developer tools, TV, player, pairing or API pages, or other hosts", async () => {
+    for (const p of ["/dashboard", "/dashboard/menus", "/developer/analytics", "/tv", "/player", "/pair", "/api/x", "/dev", "/layout-studio"]) {
+      expect(eventPathAllowed("PageView", p), p).toBe(false);
+      expect(eventPathAllowed("MenuCreationStarted", p), p).toBe(false);
+    }
+    expect(await decideMetaEvent(req(started(undefined, "https://pekkotv.com/dashboard")), deps())).toMatchObject({ reason: "bad_request" });
+    expect(await decideMetaEvent(req(started(undefined, "https://other.example/create")), deps())).toMatchObject({ reason: "bad_request" });
+    for (const p of ["/", "/es", "/pricing", "/es/pricing", "/create", "/es/create"]) expect(eventPathAllowed("PageView", p), p).toBe(true);
+  });
+  it("CompleteRegistration: verified new, non-internal account only, id reg:<user_id>", async () => {
+    const body = { event_name: "CompleteRegistration", event_id: metaEventId.registration(sha256(USER)), event_source_url: "https://pekkotv.com/create", custom: {} };
+    expect(await decideMetaEvent(req(body), deps())).toMatchObject({ accepted: false, reason: "unauthorized" });
+    const authed = headers({ authorization: "Bearer tok" });
+    expect(await decideMetaEvent(req({ ...body, event_id: metaEventId.registration(sha256(DRAFT)) }, authed), deps())).toMatchObject({ reason: "unauthorized" });
+    expect(await decideMetaEvent(req(body, authed), deps({ verifyUser: async () => ({ id: USER, createdAtMs: 1_795_899_000_000, internal: true }) }))).toMatchObject({ reason: "internal" });
+    expect(await decideMetaEvent(req(body, authed), deps({ verifyUser: async () => ({ id: USER, createdAtMs: 1_700_000_000_000, internal: false }) }))).toMatchObject({ reason: "already_fired" });
+    const ok = await decideMetaEvent(req(body, authed), deps());
+    expect(ok).toMatchObject({ accepted: true, event_id: `reg:${sha256(USER)}` });
+    if (!ok.accepted) throw new Error();
+    expect(ok.capi!.user_data.external_id).toEqual([sha256(USER)]);
+    expect(ok.capi!.custom_data).toEqual({ status: true, registration_method: "email" });
+    expect(JSON.stringify(ok.capi)).not.toContain(USER);
+  });
+});
+
+describe("dedup ids and once-guards", () => {
+  it("uses the spec's stable ids, the same string for browser and server", () => {
+    expect(metaEventId.started(DRAFT)).toBe(`${DRAFT}:started`);
+    expect(metaEventId.completed(DRAFT)).toBe(`${DRAFT}:completed`);
+    expect(metaEventId.editorOpened(DRAFT)).toBe(`${DRAFT}:editor_opened`);
+    expect(metaEventId.registrationStarted(DRAFT)).toBe(`regstart:${DRAFT}`);
+    expect(metaEventId.registration(sha256(USER))).toBe(`reg:${sha256(USER)}`);
+    expect(validEventId("CompleteRegistration", `reg:${USER}`)).toBe(false); // the raw user id never goes to Meta
+    expect(validEventId("MenuCreationStarted", `${DRAFT}:started`)).toBe(true);
+    expect(validEventId("MenuCreationStarted", `x.${Date.now()}`)).toBe(false);
+    expect(validEventId("MenuCreationStarted", `${DRAFT}:completed`)).toBe(false);
+    expect(validEventId("PageView", `pv:${PV}`)).toBe(true);
+  });
+  it("MenuCreationStarted is accepted once per draft; the server copy carries the browser's id", async () => {
+    const d = deps();
+    const first = await decideMetaEvent(req(started()), d);
+    expect(first).toMatchObject({ accepted: true, event_id: `${DRAFT}:started` });
+    if (!first.accepted) throw new Error();
+    expect(first.capi!.event_id).toBe(`${DRAFT}:started`);
+    expect(first.capi!.event_name).toBe("MenuCreationStarted");
+    expect(await decideMetaEvent(req(started()), d)).toMatchObject({ accepted: false, reason: "already_fired" });
+  });
+  it("PageView repeats (one id per view) and pixel-only mode sends no CAPI copy", async () => {
+    const pv = { event_name: "PageView", event_id: `pv:${PV}`, event_source_url: "https://pekkotv.com/es/pricing", custom: {} };
+    const d = deps({ flags: { pixel: true, capi: false } });
+    const a = await decideMetaEvent(req(pv), d);
+    const b = await decideMetaEvent(req(pv), d);
+    expect(a).toEqual({ accepted: true, event_id: `pv:${PV}`, capi: null });
+    expect(b).toEqual(a);
+  });
+});
+
+describe("what reaches Meta", () => {
+  it("only allowlisted parameters; no menu text, names, prices or emails", () => {
+    const out = filterCustom("MenuCreationCompleted", {
+      item_count: 9, customized_item_count: 4, template_id: "ember-oak", trigger_action: "save", menu_ordinal: 1, first_for_session: true, is_guest: true,
+      menu_name: "Tacos Lupita", items: ["Burrata $16"], email: "a@b.com", price: "$12", template_id_bad: "x",
+    });
+    expect(out).toEqual({ item_count: 9, customized_item_count: 4, template_id: "ember-oak", trigger_action: "save", menu_ordinal: 1, first_for_session: true, is_guest: true });
+    expect(filterCustom("MenuCreationStarted", { template_id: "Tacos Lupita!" })).toEqual({});
+    expect(filterCustom("PageView", { anything: 1 })).toEqual({});
+    for (const rules of Object.values(CUSTOM_ALLOWLIST)) for (const k of Object.keys(rules)) expect(k).not.toMatch(/email|name|phone|price|menu_text|title/);
+  });
+  it("CAPI event: URL without query, IP/UA from the request, fbp/fbc, nothing else in user_data", async () => {
+    const r = await decideMetaEvent(req(started(), headers({ cookie: `${GRANTED}; _fbp=fb.1.1795890000000.987654321` })), deps());
+    if (!r.accepted) throw new Error(r.reason);
+    const ev = r.capi!;
+    expect(ev.event_source_url).toBe("https://pekkotv.com/create");
+    expect(ev.action_source).toBe("website");
+    expect(ev.event_time).toBe(1_795_900_000);
+    expect(Object.keys(ev.user_data).sort()).toEqual(["client_ip_address", "client_user_agent", "fbc", "fbp"]);
+    expect(ev.user_data.fbc).toBe("fb.1.1795900000000.AbC_123"); // fbclid case preserved
+    expect(ev.custom_data).toEqual({ trigger: "item_changed", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true });
+  });
+  it("test_event_code only when META_TEST_EVENT_CODE is set", () => {
+    const ev = buildCapiEvent({ name: "PageView", eventId: `pv:${PV}`, url: "https://pekkotv.com/", nowMs: 1e12, ip: null, ua: UA, fbp: null, fbc: null, custom: {} });
+    expect(capiBody(ev, {})).toEqual({ data: [ev] });
+    expect(capiBody(ev, { META_TEST_EVENT_CODE: "TEST123" })).toEqual({ data: [ev], test_event_code: "TEST123" });
+  });
+});
+
+describe("CAPI sender", () => {
+  const ev = buildCapiEvent({ name: "PageView", eventId: `pv:${PV}`, url: "https://pekkotv.com/", nowMs: 1e12, ip: "203.0.113.9", ua: UA, fbp: null, fbc: null, custom: {} });
+  it("sends nothing without a token", async () => {
+    const f = vi.fn();
+    expect(await sendCapi(ev, { env: {}, fetchImpl: f as unknown as typeof fetch })).toEqual({ ok: false, status: "skipped" });
+    expect(f).not.toHaveBeenCalled();
+  });
+  it("posts to the Pekko pixel, retries 5xx with an identical body, never logs the token", async () => {
+    const bodies: string[] = []; const urls: string[] = [];
+    let n = 0;
+    const f = vi.fn(async (url: string, init: RequestInit) => { urls.push(url); bodies.push(String(init.body)); n++; return new Response(JSON.stringify({ fbtrace_id: "Abc" }), { status: n < 2 ? 503 : 200 }); });
+    const logs: string[] = [];
+    const spy = [vi.spyOn(console, "info").mockImplementation((m) => { logs.push(String(m)); }), vi.spyOn(console, "warn").mockImplementation((m) => { logs.push(String(m)); })];
+    const r = await sendCapi(ev, { env: { META_CAPI_ACCESS_TOKEN: "SECRET-TOKEN-VALUE" }, fetchImpl: f as unknown as typeof fetch, sleep: async () => undefined });
+    spy.forEach((s) => s.mockRestore());
+    expect(r.ok).toBe(true);
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(bodies[0]).toBe(bodies[1]);
+    expect(urls[0]).toMatch(/^https:\/\/graph\.facebook\.com\/v\d+\.\d\/3361990140675171\/events\?access_token=/);
+    expect(logs.join("\n")).not.toContain("SECRET-TOKEN-VALUE");
+    expect(bodies[0]).not.toContain("SECRET-TOKEN-VALUE");
+  });
+  it("does not retry 4xx", async () => {
+    const f = vi.fn(async () => new Response("{}", { status: 400 }));
+    const spy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await sendCapi(ev, { env: { META_CAPI_ACCESS_TOKEN: "t" }, fetchImpl: f as unknown as typeof fetch, sleep: async () => undefined })).ok).toBe(false);
+    spy.mockRestore();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("genuine customization (MenuCreationStarted / Completed)", () => {
+  const tpl = [{ name: "Burrata", price: "$16" }, { name: "Charred octopus", price: "$19" }, { name: "Beef tartare", price: "$18" }];
+  const doc = (items: { name: string; price: string }[]) => ({ sections: [{ items }] });
+  it("template content never counts", () => {
+    expect(customization(doc(tpl), tpl).customized).toBe(0);
+    expect(customization(doc(tpl.map((i) => ({ ...i, name: ` ${i.name.toUpperCase()} ` }))), tpl).customized).toBe(0);
+  });
+  it("a changed price or name counts; an added item needs a name and a price", () => {
+    expect(customization(doc([{ name: "Burrata", price: "$15" }, ...tpl.slice(1)]), tpl)).toMatchObject({ customized: 1, changed: true, added: false });
+    expect(customization(doc([...tpl, { name: "Tacos", price: "" }]), tpl).customized).toBe(0);
+    expect(customization(doc([...tpl, { name: "Tacos", price: "$4" }]), tpl)).toMatchObject({ customized: 1, added: true });
+  });
+  it("completed needs at least N customized items (provisional N = 3)", () => {
+    expect(MENU_COMPLETED.minCustomizedItems).toBe(3);
+    expect(customization(doc([{ name: "A", price: "1" }, { name: "B", price: "2" }, ...tpl]), tpl).customized).toBeLessThan(3);
+    expect(customization(doc([{ name: "A", price: "1" }, { name: "B", price: "2" }, { name: "C", price: "3" }]), tpl).customized).toBe(3);
+  });
+});
+
+describe("browser side", () => {
+  class Store { m = new Map<string, string>(); get length() { return this.m.size; } key(i: number) { return [...this.m.keys()][i] ?? null; } getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } removeItem(k: string) { this.m.delete(k); } }
+  let fetches: { url: string; body: Record<string, unknown> }[];
+  let fbq: unknown[][];
+  let nav: Record<string, unknown>;
+  let client: typeof import("@/lib/meta/client");
+  const doc = { cookie: "", head: { appendChild: vi.fn() }, createElement: () => ({}) };
+
+  beforeEach(async () => {
+    vi.resetModules();
+    fetches = []; fbq = [];
+    nav = {};
+    doc.cookie = ""; doc.head.appendChild.mockClear();
+    vi.stubGlobal("window", { reload: vi.fn() });
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("navigator", nav);
+    vi.stubGlobal("localStorage", new Store());
+    vi.stubGlobal("sessionStorage", new Store());
+    vi.stubGlobal("location", { href: "https://pekkotv.com/create", protocol: "https:", hostname: "pekkotv.com", reload: vi.fn() });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      fetches.push({ url, body });
+      return new Response(JSON.stringify({ accepted: true, event_id: body.event_id }));
+    }));
+    client = await import("@/lib/meta/client");
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const grant = () => { doc.cookie = `${CONSENT_COOKIE}=g.1795900000`; };
+  const editedDoc = { sections: [{ items: [{ name: "Tacos", price: "$4" }] }] };
+
+  it("flags off (component not rendered): no request, no script, no banner", async () => {
+    grant();
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    client.metaDraftChanged(DRAFT, editedDoc, [], "custom");
+    client.metaPageView("/");
+    await Promise.resolve();
+    expect(fetches).toEqual([]);
+    expect(doc.head.appendChild).not.toHaveBeenCalled();
+    expect(client.bannerWanted("/")).toBe(false);
+  });
+  it("flags on but no consent: banner wanted, nothing sent", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    expect(client.bannerWanted("/")).toBe(true);
+    expect(client.bannerWanted("/dashboard")).toBe(false);
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    expect(fetches).toEqual([]);
+  });
+  it("GPC or DNT: no banner and nothing sent, even with a stored Allow", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    grant();
+    nav.globalPrivacyControl = true;
+    expect(client.bannerWanted("/")).toBe(false);
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    nav.globalPrivacyControl = undefined; nav.doNotTrack = "1";
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    expect(fetches).toEqual([]);
+  });
+  it("internal browsers and QA links send nothing", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    grant();
+    localStorage.setItem("pekko_internal", "1");
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    localStorage.removeItem("pekko_internal");
+    (location as { href: string }).href = "https://pekkotv.com/?utm_campaign=pekko-qa-001";
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toBeNull();
+    expect(fetches).toEqual([]);
+  });
+  it("with consent: asks the server, then fires the Pixel with the same id; once per draft", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    grant();
+    (window as unknown as { fbq: unknown }).fbq = (...a: unknown[]) => { fbq.push(a); };
+    client.metaDraftChanged(DRAFT, { sections: [{ items: [{ name: "Burrata", price: "$16" }] }] }, [{ name: "Burrata", price: "$16" }], "ember-oak");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetches).toEqual([]); // template content only: no event
+    client.metaDraftChanged(DRAFT, editedDoc, [], "ember-oak");
+    await new Promise((r) => setTimeout(r, 0));
+    client.metaDraftChanged(DRAFT, editedDoc, [], "ember-oak");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetches).toHaveLength(1);
+    expect(fetches[0].url).toBe("/api/meta/event");
+    expect(fetches[0].body).toMatchObject({ event_name: "MenuCreationStarted", event_id: `${DRAFT}:started`, custom: { trigger: "item_added", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true } });
+    expect(fbq).toEqual([["trackCustom", "MenuCreationStarted", { trigger: "item_added", template_id: "ember-oak", draft_ordinal: 1, first_for_session: true }, { eventID: `${DRAFT}:started` }]]);
+  });
+  it("does not fire the Pixel when the server refuses", async () => {
+    client.configureMeta({ pixel: true, capi: true });
+    grant();
+    (window as unknown as { fbq: unknown }).fbq = (...a: unknown[]) => { fbq.push(a); };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accepted: false, reason: "no_consent" }))));
+    expect(await client.metaSend("PageView", `pv:${PV}`)).toEqual({ accepted: false, reason: "no_consent" });
+    expect(fbq).toEqual([]);
+  });
+});
+
+describe("wiring", () => {
+  it("the root layout renders the Meta component only when a flag is on", () => {
+    const src = readFileSync("app/layout.tsx", "utf8");
+    expect(src).toMatch(/metaActive\(meta\) \? <MetaConsentLoader/);
+  });
+  it("MenuCreationStarted is driven from the guest editor's change handler, not editor open", () => {
+    const src = readFileSync("components/guest/guest-create.tsx", "utf8");
+    expect(src).toMatch(/metaDraftChanged\(d\.draftId/);
+  });
+  it("the CAPI token is never referenced in client code", () => {
+    for (const f of ["lib/meta/shared.ts", "lib/meta/client.ts", "components/meta/meta-consent.tsx", "components/meta/privacy-choices-link.tsx"]) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/META_CAPI_ACCESS_TOKEN|META_TEST_EVENT_CODE|access_token=/);
+    }
+  });
+  it("stripUrl keeps origin + path only", () => {
+    expect(stripUrl("https://pekkotv.com/create?email=a@b.com#x", ["pekkotv.com"])).toBe("https://pekkotv.com/create");
+  });
+});

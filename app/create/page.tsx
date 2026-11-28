@@ -5,6 +5,7 @@ import { guestEditorEnabled } from "@/lib/guest-editor-flag";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { localizedPath } from "@/lib/seo";
 import { GuestCreate } from "@/components/guest/guest-create";
+import { PrivacyChoicesLink } from "@/components/meta/privacy-choices-link";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         <div className="mx-auto max-w-[1400px] px-4 h-14 flex items-center gap-3">
           <Link href={localizedPath("/", locale)} aria-label={t("brand.homeLabel")}><img src="/peek/brand/pekko-lockup-light.svg" alt="Pekko" width={114} height={30} /></Link>
           <span className="flex-1" />
+          <PrivacyChoicesLink className="text-sm text-muted hover:underline" />
           <Link href={`/login?next=${encodeURIComponent("/dashboard/claim")}`} className="text-sm font-semibold underline underline-offset-4" data-testid="guest-login-link">{t("nav.login")}</Link>
         </div>
       </header>
