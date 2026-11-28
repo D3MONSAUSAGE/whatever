@@ -5,6 +5,7 @@ import { getLocale, getT } from "@/lib/i18n/server";
 import { marketingHref } from "@/lib/seo";
 import type { MessageKey } from "@/lib/i18n/index";
 import { LanguageSelectBase } from "@/components/i18n/language-select-base";
+import { PrivacyChoicesLink } from "@/components/meta/privacy-choices-link";
 
 const COLS: { title: MessageKey; links: [MessageKey, string][] }[] = [
   { title: "footer.product", links: [["nav.features", "/features"], ["nav.pricing", "/pricing"], ["nav.faq", "/faq"], ["footer.startTrial", "/signup"], ["nav.login", "/login"]] },
@@ -29,6 +30,7 @@ export async function SiteFooter({ tone = "light" }: { tone?: "light" | "dark" }
             <h2 className="text-sm font-semibold">{t(c.title)}</h2>
             <ul className="mt-3 grid gap-2 text-sm text-muted">
               {c.links.map(([label, href]) => <li key={href}><Link href={marketingHref(href, locale)} className="hover:underline">{t(label)}</Link></li>)}
+              {c.title === "footer.legal" ? <li className="empty:hidden"><PrivacyChoicesLink /></li> : null}
             </ul>
           </nav>
         ))}

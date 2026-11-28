@@ -37,6 +37,8 @@ export function trackSignupCompleted(userId: string | null | undefined): boolean
   } catch { /* storage blocked: still send once for this call */ }
   identifyUser(userId);
   analytics.trackEvent("signup_completed", { method: "email_password" });
+  // Meta CompleteRegistration listens for this (components/meta/meta-consent.tsx, only mounted when a Meta flag is on).
+  try { window.dispatchEvent(new CustomEvent("pekko:signup-completed", { detail: { userId } })); } catch { /* never affect sign-up */ }
   return true;
 }
 

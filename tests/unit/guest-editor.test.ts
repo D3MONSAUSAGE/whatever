@@ -170,13 +170,15 @@ describe("funnel events and ad-platform mapping", () => {
   });
   it("showing the sign-up sheet is never a Lead; prompts, attempts, completions and engagement are distinct", () => {
     expect(AD_PLATFORM_MAP.registration_prompted.meta).toBeNull();
-    expect(AD_PLATFORM_MAP.registration_started.meta).toBeNull();
+    // Meta spec rev 2.2: a submitted sign-up is the custom RegistrationStarted (never a Lead); no event maps to Lead.
+    expect(AD_PLATFORM_MAP.registration_started).toMatchObject({ meta: "RegistrationStarted", custom: true });
     expect(AD_PLATFORM_MAP.registration_completed.meta).toBe("CompleteRegistration");
-    expect(AD_PLATFORM_MAP.guest_customization_started.custom).toBe(true);
+    expect(AD_PLATFORM_MAP.guest_customization_started).toMatchObject({ meta: "MenuCreationStarted", custom: true });
+    expect(AD_PLATFORM_MAP.guest_editor_opened.meta).toBe("GuestEditorOpened");
     const leads = Object.entries(AD_PLATFORM_MAP).filter(([, v]) => v.meta === "Lead").map(([k]) => k);
-    expect(leads).toEqual(["guest_draft_migrated"]);
+    expect(leads).toEqual([]);
   });
-  it("no Meta pixel is assumed: nothing calls fbq", () => {
+  it("only lib/meta/client.ts calls fbq (behind flags + consent); the funnel files never do", () => {
     for (const f of ["lib/conversion-events.ts", "components/guest/guest-create.tsx", "components/guest/guest-auth-sheet.tsx", "components/guest/guest-claim.tsx"]) {
       expect(read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""), f).not.toMatch(/fbq\(/);
     }

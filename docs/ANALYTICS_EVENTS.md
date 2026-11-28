@@ -1,7 +1,8 @@
 # Website and guest-editor analytics events (for the Meta conversion integration)
 
-For Pantalla: everything the website and guest editor already record, and the one place to connect Meta. **No Meta
-Pixel or Conversions API exists in this repository today**, and nothing below assumes one.
+For Pantalla: everything the website and guest editor already record. Meta Pixel + Conversions API are now built on
+top of these steps, **off by default** behind `META_PIXEL_ENABLED` / `META_CAPI_ENABLED` and opt-in consent: see
+docs/META_TRACKING.md for the mapping and exactly what is sent.
 
 ## 1. Where events go today
 
@@ -10,7 +11,7 @@ Pixel or Conversions API exists in this repository today**, and nothing below as
 | HeyCatch | Per-visitor product analytics (funnels, sessions). Joined to the account at sign-up/sign-in by `identifyUser(userId)` (opaque Supabase id only). | Anonymous visitor id → account id | `lib/heycatch.ts`, `lib/heycatch-events.ts` |
 | Daily counters (`funnel_daily`, migrations 0032 + 0038) | Cookieless totals per (day, event, detail). No ids of any kind. Shown in the developer console. | None | `lib/funnel.ts`, `lib/funnel-client.ts`, `/api/traffic/event` |
 | Account data | Registrations, confirmed emails, trials, first TV, first publish, paid: derived from tables, internal accounts excluded (`analytics_exclusions`). | Account | `lib/server/dev-analytics` |
-| **Ad platforms (Meta)** | **Not connected.** One registration point: `registerConversionSink` (§3). | — | `lib/conversion-events.ts` |
+| **Ad platforms (Meta)** | Built, **off** (flags + opt-in consent). docs/META_TRACKING.md | Stable per-draft / hashed-user event ids | `lib/meta/*`, `app/api/meta/event` |
 
 Everything respects Do Not Track / Global Privacy Control (nothing is sent). Event properties are fixed values only:
 never menu text, business names, prices, emails or file names.
@@ -48,31 +49,9 @@ internal accounts are excluded server-side. **Attribution:** first-touch UTMs an
 browser (`lib/signup-attribution.ts`) and written to the account on its first signed-in load, so they survive the guest
 editor and sign-up unchanged.
 
-## 3. Connecting Meta (the integration hook)
+## 3. Meta (Pixel + Conversions API)
 
-```ts
-import { registerConversionSink, AD_PLATFORM_MAP } from "@/lib/conversion-events";
-
-registerConversionSink((event, props) => {
-  const map = AD_PLATFORM_MAP[event];
-  if (!map.meta) return;                       // not a conversion: never sent to Meta
-  // e.g. window.fbq?.(map.custom ? "trackCustom" : "track", map.meta, {}, { eventID: props.eventId });
-});
-```
-
-- Register once on the client (for example from a small component in the root layout), only after consent rules allow it.
-- `props.eventId` is unique per event: send the same id from any server-side Conversions API call for deduplication.
-- `AD_PLATFORM_MAP` is the agreed classification (Nov 28 2026). Showing the sign-up sheet is **not** a Lead:
-
-| Event | Meta event |
-|---|---|
-| `registration_prompted`, `registration_started`, `registration_failed`, `guest_editor_opened`, `guest_template_selected`, `guest_action_clicked` | not sent |
-| `guest_customization_started` | custom `MenuCustomized` (engagement) |
-| `guest_menu_previewed` | custom `MenuPreviewed` (engagement) |
-| `registration_completed` | `CompleteRegistration` |
-| `guest_draft_migrated` | `Lead` (an account that saved a real menu) |
-| Trial / subscription | from the server (account tables, Stripe webhooks) as `StartTrial` / `Subscribe`, not from the browser |
-
-- Keep the existing rules: no personal data in Meta parameters (never email, menu text or business name unless hashed
-  under Meta's advanced-matching rules and covered by the privacy policy), and respect DNT/GPC like the other sinks.
-- Update the privacy policy (EN/ES) before sending anything to Meta.
+Implemented in `lib/meta/` and `app/api/meta/event`, driven from the steps above; see docs/META_TRACKING.md. The mapping
+is `AD_PLATFORM_MAP` in `lib/conversion-events.ts` (spec rev 2.2 names: GuestEditorOpened, MenuCreationStarted,
+RegistrationStarted, CompleteRegistration; MenuCreationCompleted from the finish actions). No event maps to Lead.
+The random `eventId` passed to sinks is not used for Meta deduplication.

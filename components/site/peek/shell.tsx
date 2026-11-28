@@ -9,6 +9,7 @@ import type { Locale, MessageKey } from "@/lib/i18n/index";
 import { TrafficBeacon } from "@/components/site/traffic-beacon";
 import { TrialLink } from "@/components/site/marketing/home-b-client";
 import { PeekMenu } from "@/components/site/peek/client";
+import { PrivacyChoicesLink } from "@/components/meta/privacy-choices-link";
 import "@/components/site/peek/peek-marketing.css";
 
 /**
@@ -120,6 +121,7 @@ async function PeekFooter({ base }: { base: MarketingPath }) {
             <nav key={c.title} aria-label={t(c.title)}>
               <h2>{t(c.title)}</h2>
               {c.links.map(([label, href]) => <Link key={href} href={marketingHref(href, locale)}>{label}</Link>)}
+              {c.title === "footer.legal" ? <PrivacyChoicesLink className="pkm-choices" /> : null}
             </nav>
           ))}
         </div>
