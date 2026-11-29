@@ -261,4 +261,17 @@ describe.skipIf(!databaseUrl)("0031 website traffic", () => {
     await rec("2026-12-06", H(27), "/", true);
     expect(await uniques("2026-12-04")).toBe(1);
   });
+  it("0040 adds the About page (/about, /es/about) and every tracked path is accepted; rollback restores the list", async () => {
+    await expect(rec("2026-12-20", H(30), "/about", false)).rejects.toMatchObject({ code: "23514" });
+    const mig = readFileSync(path.join(process.cwd(), "supabase/migrations/0040_traffic_about_page.sql"), "utf8");
+    await client.query(mig);
+    await client.query(mig); // safe to re-run
+    const { TRACKED_PATHS } = await import("@/lib/traffic");
+    for (const p of TRACKED_PATHS) await rec("2026-12-20", H(31), p, false);
+    await expect(rec("2026-12-20", H(32), "/aboutx", false)).rejects.toMatchObject({ code: "23514" });
+    await client.query(readFileSync(path.join(process.cwd(), "supabase/rollback/0040_traffic_about_page.sql"), "utf8"));
+    expect((await client.query(`select count(*)::int as n from public.traffic_daily where path in ('/about', '/es/about')`)).rows[0].n).toBe(0);
+    await expect(rec("2026-12-20", H(33), "/es/about", false)).rejects.toMatchObject({ code: "23514" });
+    await client.query(mig); // leave 0040 applied for the rest of the file
+  });
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /** Public marketing site: shared nav, footer, routes and sign-up entry, on desktop and mobile. */
-const PAGES = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/terms", "/privacy", "/account-deletion"];
+const PAGES = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/about", "/terms", "/privacy", "/account-deletion"];
 const NAV = [["Home", "/"], ["Features", "/features"], ["Pricing", "/pricing"], ["FAQ", "/faq"], ["Login", "/login"]] as const;
 /** Peek marketing site (docs/MARKETING_PEEK.md): the logo is the home link and Features/Pricing/FAQ open those sections on the home page. */
 const NAV_PEEK = [["Features", "/", "#features"], ["Pricing", "/", "#pricing"], ["FAQ", "/", "#faq"], ["Login", "/login", ""]] as const;

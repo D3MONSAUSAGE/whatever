@@ -83,3 +83,24 @@ export function FaqStructuredData({ t, locale }: { t: T; locale: Locale }) {
     }} />
   );
 }
+
+/**
+ * About page: the founder as a Person, linked to the organization. Only the facts the founder supplied
+ * (name, title, employer, degree field). No ratings, reviews or customer counts.
+ */
+export function AboutStructuredData({ locale, t }: { locale: Locale; t: T }) {
+  const origin = siteOrigin();
+  const id = ids(origin);
+  const url = `${origin}${localizedPath("/about", locale)}`;
+  return (
+    <JsonLd data={{
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "Organization", "@id": id.org, name: SITE_NAME, url: `${origin}/`, logo: `${origin}/brand/icon-512.png`, founder: { "@id": `${origin}/about#founder` } },
+        { "@type": "Person", "@id": `${origin}/about#founder`, name: "Francisco Lopez", jobTitle: locale === "es" ? "Fundador de Pekko" : "Founder of Pekko",
+          image: `${origin}/marketing/founder/francisco-lopez-720.webp`, worksFor: { "@id": id.org } },
+        { "@type": "AboutPage", url, name: t("about.metaTitle"), inLanguage: locale, about: { "@id": id.org }, mainEntity: { "@id": `${origin}/about#founder` } },
+      ],
+    }} />
+  );
+}
