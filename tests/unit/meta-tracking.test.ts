@@ -192,6 +192,11 @@ describe("what reaches Meta", () => {
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, VERCEL_ENV: "production" })).toBe(false);
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_TEST_EVENT_CODE: "" })).toBe(false);
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_ALLOW_INTERNAL_TEST: "" })).toBe(false);
+    const live = { VERCEL_ENV: "preview", META_ALLOW_INTERNAL_TEST: "live" };
+    expect(internalTestAllowed("qa+metatest2@example.com", live)).toBe(true);
+    expect(internalTestAllowed("qa@example.com", live)).toBe(false);
+    expect(internalTestAllowed("qa+metatest2@example.com", { ...live, VERCEL_ENV: "production" })).toBe(false);
+    expect(internalTestAllowed("qa+metatest2@example.com", { VERCEL_ENV: "preview", META_ALLOW_INTERNAL_TEST: "on" })).toBe(false);
   });
 });
 
@@ -377,6 +382,7 @@ describe("browser side", () => {
     calls.push(...q);
     const iLdu = calls.findIndex((c) => c[0] === "dataProcessingOptions");
     const iInit = calls.findIndex((c) => c[0] === "init");
+    expect((window as unknown as { fbq: { disablePushState?: boolean } }).fbq.disablePushState).toBe(true); // no automatic id-less PageView
     expect(calls[iLdu]).toEqual(["dataProcessingOptions", ["LDU"], 0, 0]);
     expect(iLdu).toBeGreaterThanOrEqual(0);
     expect(iLdu).toBeLessThan(iInit);

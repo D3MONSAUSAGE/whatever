@@ -13,7 +13,7 @@ import {
   type ConsentState, type CustomData, type DocLike, type FinishAction, type MetaEventName, type MetaFlags,
 } from "@/lib/meta/shared";
 
-type Fbq = ((...args: unknown[]) => void) & { callMethod?: (...a: unknown[]) => void; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown };
+type Fbq = ((...args: unknown[]) => void) & { callMethod?: (...a: unknown[]) => void; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown; disablePushState?: boolean; allowDuplicatePageViews?: boolean };
 declare global { interface Window { fbq?: Fbq; _fbq?: Fbq } }
 
 let flags: MetaFlags | null = null;
@@ -107,6 +107,9 @@ export function loadPixel(): void {
   if (window.fbq || !flags?.pixel || !isAllowedPixelId(META_PIXEL_ID)) return;
   const q: Fbq = function (...args: unknown[]) { if (q.callMethod) q.callMethod(...args); else q.queue!.push(args); } as Fbq;
   q.push = q; q.loaded = true; q.version = "2.0"; q.queue = [];
+  // Meta's script otherwise sends its own PageView (no event id) on every history.pushState; Pekko sends exactly one
+  // PageView per view, with the same id as the server copy (metaPageView), so the automatic one is turned off.
+  q.disablePushState = true;
   window.fbq = q; if (!window._fbq) window._fbq = q;
   const s = document.createElement("script");
   s.async = true;

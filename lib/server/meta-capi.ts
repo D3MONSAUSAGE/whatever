@@ -138,15 +138,18 @@ export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?:
 }
 
 /**
- * Preview-only escape hatch for testing CompleteRegistration in Events Manager with a team test inbox. Active only when
- * the deployment is NOT Production, META_TEST_EVENT_CODE is set (so every server event lands in Test events), and
- * META_ALLOW_INTERNAL_TEST is "1"/"true"/"on". Even then it only lets through internal-domain addresses whose local
- * part contains "+metatest"; developer accounts, comp accounts and analytics exclusions stay excluded.
+ * Preview-only escape hatch for testing CompleteRegistration with a team test inbox. Never on Production. Two modes:
+ *  - "1"/"true"/"on": also needs META_TEST_EVENT_CODE (every server event lands in Test events only);
+ *  - "live": no test code needed, so one clearly marked test registration reaches the live dataset (used once, with
+ *    Marketing's knowledge, to prove browser/server deduplication in Overview).
+ * Either way it only lets through internal-domain addresses whose local part contains "+metatest"; developer
+ * accounts, comp accounts and analytics exclusions stay excluded.
  */
 export function internalTestAllowed(email: string | null | undefined, env: CapiEnv = process.env): boolean {
-  if (isProductionEnv(env) || !testEventCode(env)) return false;
+  if (isProductionEnv(env)) return false;
   const flag = (env.META_ALLOW_INTERNAL_TEST ?? "").trim().toLowerCase();
-  if (flag !== "1" && flag !== "true" && flag !== "on") return false;
   const local = (email ?? "").split("@")[0]?.toLowerCase() ?? "";
-  return local.includes("+metatest");
+  if (!local.includes("+metatest")) return false;
+  if (flag === "live") return true;
+  return (flag === "1" || flag === "true" || flag === "on") && !!testEventCode(env);
 }

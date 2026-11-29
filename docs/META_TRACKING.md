@@ -14,7 +14,7 @@ privacy text published, completed-menu rule below, Limited Data Use on.
 | `META_CAPI_ACCESS_TOKEN` | Conversions API token (Sensitive env var, installed by Marketing). Never in code, logs or the client bundle. Without it CAPI sends nothing. |
 | `META_TEST_EVENT_CODE` | Optional Events Manager test code. Applied only when set, and **ignored on Production deployments** (`VERCEL_ENV=production`) even if set. |
 | `META_LDU` | Limited Data Use, **on by default**. `"off"`/`"false"` turns it off (not recommended). |
-| `META_ALLOW_INTERNAL_TEST` | Preview-only test override, see "Testing CompleteRegistration". Never effective on Production. |
+| `META_ALLOW_INTERNAL_TEST` | Preview-only test override, see "Testing CompleteRegistration". `1`/`true`/`on` (needs the test code) or `live` (no test code). Never effective on Production. |
 | `META_GRAPH_VERSION` | Optional, default `v27.0`. |
 
 Pixel id: `3361990140675171` (Pekko TV Pixel), hard-coded in `lib/meta/shared.ts`; any other id disables Meta
@@ -135,7 +135,7 @@ sheet) → `continue_create_account`. Once per draft: event id `<draft_id>:compl
 Test inboxes use internal domains, which are excluded. `META_ALLOW_INTERNAL_TEST` lets Preview testing through
 without weakening Production: it is effective only when **all** hold — `VERCEL_ENV` is not `production`,
 `META_TEST_EVENT_CODE` is set (so every server event lands in Test events only), `META_ALLOW_INTERNAL_TEST` is
-`1`/`true`/`on` — and then only for internal-domain addresses whose local part contains `+metatest`
+`1`/`true`/`on` — (or the value `live`, which skips the test-code requirement so a deliberate, marked test registration reaches the live dataset; used to prove browser/server deduplication in Overview) and then only for internal-domain addresses whose local part contains `+metatest`
 (e.g. `name+metatest1@mail.grokbot.com`). Developer accounts, comp accounts and `analytics_exclusions` rows stay
 excluded; other internal addresses stay excluded, so the exclusion test still works on the same Preview.
 (`internalTestAllowed` in `lib/server/meta-capi.ts`.) Use a fresh browser profile (no `pekko_internal` marker).
