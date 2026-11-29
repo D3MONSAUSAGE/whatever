@@ -101,7 +101,7 @@ export type SendResult = { ok: boolean; status: number | "skipped" | "network"; 
 
 /**
  * Sends one event. Retries 5xx/429/network errors twice (0.5 s, 2 s) with the identical body; 4xx is not retried.
- * Logs only the event name, status and Meta's fbtrace_id: never the URL (token), the body or any user data.
+ * Logs only the event name, event id, LDU values, test-code presence (1/0), status and Meta's fbtrace_id: never the URL (token), the body or any user data.
  */
 export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void> } = {}): Promise<SendResult> {
   const env = opts.env ?? process.env;
@@ -110,7 +110,11 @@ export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?:
   const f = opts.fetchImpl ?? fetch;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const url = `${capiEndpoint(env)}?access_token=${encodeURIComponent(token)}`;
-  const body = JSON.stringify(capiBody(ev, env));
+  const payload = capiBody(ev, env);
+  const body = JSON.stringify(payload);
+  const sent = payload.data[0];
+  // Non-secret facts about the payload, for log verification: event id, LDU values, whether a test code rode along.
+  const facts = ` id=${ev.event_id} dpo=${(sent.data_processing_options ?? []).join(",") || "none"}/${sent.data_processing_options_country ?? "-"}/${sent.data_processing_options_state ?? "-"} test=${payload.test_event_code ? 1 : 0}`;
   const waits = [500, 2000];
   for (let attempt = 0; ; attempt++) {
     let status: number | "network" = "network";
@@ -120,13 +124,13 @@ export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?:
       status = r.status;
       try { const j = (await r.json()) as { fbtrace_id?: unknown }; if (typeof j?.fbtrace_id === "string") fbtraceId = j.fbtrace_id.slice(0, 64); } catch { /* no body */ }
       if (r.ok) {
-        console.info(`meta capi sent event=${ev.event_name} status=${status}${fbtraceId ? ` fbtrace=${fbtraceId}` : ""}`);
+        console.info(`meta capi sent event=${ev.event_name}${facts} status=${status}${fbtraceId ? ` fbtrace=${fbtraceId}` : ""}`);
         return { ok: true, status, fbtraceId };
       }
     } catch { /* network error or timeout */ }
     const retry = status === "network" || status === 429 || (typeof status === "number" && status >= 500);
     if (!retry || attempt >= waits.length) {
-      console.warn(`meta capi failed event=${ev.event_name} status=${status}${fbtraceId ? ` fbtrace=${fbtraceId}` : ""}`);
+      console.warn(`meta capi failed event=${ev.event_name}${facts} status=${status}${fbtraceId ? ` fbtrace=${fbtraceId}` : ""}`);
       return { ok: false, status, fbtraceId };
     }
     await sleep(waits[attempt]);
@@ -134,15 +138,18 @@ export async function sendCapi(ev: CapiEvent, opts: { env?: CapiEnv; fetchImpl?:
 }
 
 /**
- * Preview-only escape hatch for testing CompleteRegistration in Events Manager with a team test inbox. Active only when
- * the deployment is NOT Production, META_TEST_EVENT_CODE is set (so every server event lands in Test events), and
- * META_ALLOW_INTERNAL_TEST is "1"/"true"/"on". Even then it only lets through internal-domain addresses whose local
- * part contains "+metatest"; developer accounts, comp accounts and analytics exclusions stay excluded.
+ * Preview-only escape hatch for testing CompleteRegistration with a team test inbox. Never on Production. Two modes:
+ *  - "1"/"true"/"on": also needs META_TEST_EVENT_CODE (every server event lands in Test events only);
+ *  - "live": no test code needed, so one clearly marked test registration reaches the live dataset (used once, with
+ *    Marketing's knowledge, to prove browser/server deduplication in Overview).
+ * Either way it only lets through internal-domain addresses whose local part contains "+metatest"; developer
+ * accounts, comp accounts and analytics exclusions stay excluded.
  */
 export function internalTestAllowed(email: string | null | undefined, env: CapiEnv = process.env): boolean {
-  if (isProductionEnv(env) || !testEventCode(env)) return false;
+  if (isProductionEnv(env)) return false;
   const flag = (env.META_ALLOW_INTERNAL_TEST ?? "").trim().toLowerCase();
-  if (flag !== "1" && flag !== "true" && flag !== "on") return false;
   const local = (email ?? "").split("@")[0]?.toLowerCase() ?? "";
-  return local.includes("+metatest");
+  if (!local.includes("+metatest")) return false;
+  if (flag === "live") return true;
+  return (flag === "1" || flag === "true" || flag === "on") && !!testEventCode(env);
 }

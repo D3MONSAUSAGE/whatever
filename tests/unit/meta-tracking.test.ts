@@ -192,6 +192,11 @@ describe("what reaches Meta", () => {
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, VERCEL_ENV: "production" })).toBe(false);
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_TEST_EVENT_CODE: "" })).toBe(false);
     expect(internalTestAllowed("qa+metatest1@mail.grokbot.com", { ...env, META_ALLOW_INTERNAL_TEST: "" })).toBe(false);
+    const live = { VERCEL_ENV: "preview", META_ALLOW_INTERNAL_TEST: "live" };
+    expect(internalTestAllowed("qa+metatest2@example.com", live)).toBe(true);
+    expect(internalTestAllowed("qa@example.com", live)).toBe(false);
+    expect(internalTestAllowed("qa+metatest2@example.com", { ...live, VERCEL_ENV: "production" })).toBe(false);
+    expect(internalTestAllowed("qa+metatest2@example.com", { VERCEL_ENV: "preview", META_ALLOW_INTERNAL_TEST: "on" })).toBe(false);
   });
 });
 
@@ -215,6 +220,8 @@ describe("CAPI sender", () => {
     expect(bodies[0]).toBe(bodies[1]);
     expect(urls[0]).toMatch(/^https:\/\/graph\.facebook\.com\/v\d+\.\d\/3361990140675171\/events\?access_token=/);
     expect(logs.join("\n")).not.toContain("SECRET-TOKEN-VALUE");
+    expect(logs.join("\n")).toContain(`meta capi sent event=PageView id=pv:${PV} dpo=LDU/0/0 test=0 status=200`);
+    expect(JSON.parse(bodies[0]).data[0]).toMatchObject({ data_processing_options: ["LDU"], data_processing_options_country: 0, data_processing_options_state: 0 });
     expect(bodies[0]).not.toContain("SECRET-TOKEN-VALUE");
   });
   it("does not retry 4xx", async () => {
@@ -375,9 +382,84 @@ describe("browser side", () => {
     calls.push(...q);
     const iLdu = calls.findIndex((c) => c[0] === "dataProcessingOptions");
     const iInit = calls.findIndex((c) => c[0] === "init");
+    expect((window as unknown as { fbq: { disablePushState?: boolean } }).fbq.disablePushState).toBe(true); // no automatic id-less PageView
     expect(calls[iLdu]).toEqual(["dataProcessingOptions", ["LDU"], 0, 0]);
     expect(iLdu).toBeGreaterThanOrEqual(0);
     expect(iLdu).toBeLessThan(iInit);
+  });
+  describe("CompleteRegistration Pixel copy survives the redirect", () => {
+    const USER = "11111111-2222-3333-4444-555555555555";
+    const REG = `reg:${createHash("sha256").update(USER).digest("hex")}`;
+    const session = () => localStorage.setItem("sb-abc-auth-token", JSON.stringify({ access_token: "jwt-not-real" }));
+    const px = () => fbq.filter((c) => c[1] === "CompleteRegistration");
+    const setup = () => {
+      client.configureMeta({ pixel: true, capi: true });
+      grant(); session();
+      (window as unknown as { fbq: unknown }).fbq = (...a: unknown[]) => { fbq.push(a); };
+    };
+    it("sends the server copy, defers the Pixel, and fires it once on the next page with the same id", async () => {
+      setup();
+      client.metaCompleteRegistration(USER);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetches).toHaveLength(1);
+      expect(fetches[0].body).toMatchObject({ event_name: "CompleteRegistration", event_id: REG });
+      expect(px()).toEqual([]); // not on the page that is about to be replaced
+      expect(JSON.parse(localStorage.getItem("pk_meta_reg")!)).toMatchObject({ id: REG }); // marker: id and time only
+      expect(localStorage.getItem("pk_meta_reg")).not.toContain("jwt-not-real");
+      // next page (a fresh module, same storage): the MetaConsent effect calls this
+      vi.resetModules();
+      const next = await import("@/lib/meta/client");
+      next.configureMeta({ pixel: true, capi: true });
+      await next.metaResumeRegistration();
+      await next.metaResumeRegistration();
+      expect(px()).toEqual([["track", "CompleteRegistration", { status: true, registration_method: "email" }, { eventID: REG }]]);
+      expect(fetches).toHaveLength(1); // the server already had it: no second request
+      expect(localStorage.getItem("pk_meta_reg")).toBeNull();
+      // a later duplicate sign-up signal never fires again
+      next.metaCompleteRegistration(USER);
+      await new Promise((r) => setTimeout(r, 20));
+      await next.metaResumeRegistration();
+      expect(px()).toHaveLength(1);
+    });
+    it("page unloaded before the answer: the next page asks again, treats already_fired as accepted, fires once", async () => {
+      setup();
+      vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => { fetches.push({ url: "/api/meta/event", body: JSON.parse(String(init.body)) }); throw new Error("unloaded"); }));
+      client.metaCompleteRegistration(USER);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(px()).toEqual([]);
+      vi.resetModules();
+      vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => { const b = JSON.parse(String(init.body)); fetches.push({ url: "/api/meta/event", body: b }); return new Response(JSON.stringify({ accepted: false, reason: "already_fired", event_id: b.event_id })); }));
+      const next = await import("@/lib/meta/client");
+      next.configureMeta({ pixel: true, capi: true });
+      await next.metaResumeRegistration();
+      await next.metaResumeRegistration();
+      expect(fetches).toHaveLength(2);
+      expect(fetches[1].body.event_id).toBe(REG);
+      expect(px()).toHaveLength(1);
+      expect(px()[0][3]).toEqual({ eventID: REG });
+    });
+    it("a refusal (internal account) drops the marker and never fires the Pixel", async () => {
+      setup();
+      vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => { const b = JSON.parse(String(init.body)); fetches.push({ url: "/api/meta/event", body: b }); return new Response(JSON.stringify({ accepted: false, reason: "internal", event_id: b.event_id })); }));
+      client.metaCompleteRegistration(USER);
+      await new Promise((r) => setTimeout(r, 20));
+      await client.metaResumeRegistration();
+      expect(px()).toEqual([]);
+      expect(localStorage.getItem("pk_meta_reg")).toBeNull();
+    });
+    it("no consent, GPC, or a stale marker: nothing fires", async () => {
+      setup();
+      client.metaCompleteRegistration(USER);
+      await new Promise((r) => setTimeout(r, 20));
+      nav.globalPrivacyControl = true;
+      await client.metaResumeRegistration();
+      expect(px()).toEqual([]);
+      nav.globalPrivacyControl = undefined;
+      localStorage.setItem("pk_meta_reg", JSON.stringify({ id: REG, t: Date.now() - 11 * 60 * 1000 }));
+      await client.metaResumeRegistration();
+      expect(px()).toEqual([]);
+      expect(localStorage.getItem("pk_meta_reg")).toBeNull();
+    });
   });
   it("does not fire the Pixel when the server refuses", async () => {
     client.configureMeta({ pixel: true, capi: true });

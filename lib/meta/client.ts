@@ -13,7 +13,7 @@ import {
   type ConsentState, type CustomData, type DocLike, type FinishAction, type MetaEventName, type MetaFlags,
 } from "@/lib/meta/shared";
 
-type Fbq = ((...args: unknown[]) => void) & { callMethod?: (...a: unknown[]) => void; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown };
+type Fbq = ((...args: unknown[]) => void) & { callMethod?: (...a: unknown[]) => void; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown; disablePushState?: boolean; allowDuplicatePageViews?: boolean };
 declare global { interface Window { fbq?: Fbq; _fbq?: Fbq } }
 
 let flags: MetaFlags | null = null;
@@ -107,6 +107,9 @@ export function loadPixel(): void {
   if (window.fbq || !flags?.pixel || !isAllowedPixelId(META_PIXEL_ID)) return;
   const q: Fbq = function (...args: unknown[]) { if (q.callMethod) q.callMethod(...args); else q.queue!.push(args); } as Fbq;
   q.push = q; q.loaded = true; q.version = "2.0"; q.queue = [];
+  // Meta's script otherwise sends its own PageView (no event id) on every history.pushState; Pekko sends exactly one
+  // PageView per view, with the same id as the server copy (metaPageView), so the automatic one is turned off.
+  q.disablePushState = true;
   window.fbq = q; if (!window._fbq) window._fbq = q;
   const s = document.createElement("script");
   s.async = true;
@@ -130,7 +133,14 @@ function markSent(id: string): void {
 }
 const inflight = new Set<string>();
 
-export type SendOpts = { auth?: string; fetchImpl?: typeof fetch };
+export type SendOpts = { auth?: string; fetchImpl?: typeof fetch; /** Ask the server only; the caller fires the Pixel later (CompleteRegistration). */ deferPixel?: boolean };
+
+function firePixel(name: MetaEventName, eventId: string, params: CustomData): void {
+  if (flags?.pixel && metaAllowed()) {
+    loadPixel();
+    window.fbq?.(META_EVENTS[name].standard ? "track" : "trackCustom", name, params, { eventID: eventId });
+  }
+}
 
 /**
  * Asks the server, then fires the Pixel with the same id. Returns the server's answer (or null when nothing was sent).
@@ -155,10 +165,7 @@ export async function metaSend(name: MetaEventName, eventId: string, custom: Cus
     if (!j) return null;
     if (j.accepted === true && j.event_id === eventId) {
       if (once) markSent(eventId);
-      if (flags?.pixel && metaAllowed()) {
-        loadPixel();
-        window.fbq?.(META_EVENTS[name].standard ? "track" : "trackCustom", name, params, { eventID: eventId });
-      }
+      if (!opts.deferPixel) firePixel(name, eventId, params);
       return { accepted: true };
     }
     if (once && j.reason === "already_fired") markSent(eventId);
@@ -248,12 +255,80 @@ export function metaRegistrationStarted(): void {
 /**
  * CompleteRegistration: a new account was created (the same moment HeyCatch's signup_completed fires). The server
  * verifies the access token, that the account is new and not internal, and that the id is `reg:<sha256(user_id)>`.
+ *
+ * Sign-up usually ends in a full page load (guest sheet → /dashboard/claim), so the Pixel copy cannot be fired on this
+ * page reliably. Instead: a one-shot marker (`pk_meta_reg`: the event id and a time, never a token) is written first,
+ * the server copy goes out (keepalive), and the Pixel copy is fired by `metaResumeRegistration()` once the server is
+ * known to have accepted it, on whichever page is alive next (or here after 4 s if the visitor stays). The Pixel call is
+ * guarded by `pk_meta_px` so it happens at most once per id, ever, in this browser.
  */
 export function metaCompleteRegistration(userId: string): void {
   const s = signedInSession();
   if (!s?.accessToken || !metaAllowed() || !crypto?.subtle) return;
-  void crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId)).then((buf) => {
+  void crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId)).then(async (buf) => {
     const hex = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
-    return metaSend("CompleteRegistration", metaEventId.registration(hex), { status: true, registration_method: "email" }, { auth: s.accessToken });
+    const id = metaEventId.registration(hex);
+    if (pixelDone(id)) return;
+    writeRegMarker({ id, t: Date.now() });
+    await metaSend("CompleteRegistration", id, REG_PARAMS, { auth: s.accessToken, deferPixel: true });
+    // Not fired right here: this page is usually about to be replaced (the Pixel request would be cancelled).
+    setTimeout(() => { void metaResumeRegistration(); }, 4000);
   }).catch(() => undefined);
+}
+
+const REG_KEY = "pk_meta_reg";
+const PX_KEY = "pk_meta_px";
+const REG_TTL_MS = 10 * 60 * 1000;
+const REG_PARAMS = { status: true, registration_method: "email" };
+type RegMarker = { id: string; t: number; srv?: boolean };
+function readRegMarker(): RegMarker | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(REG_KEY) ?? "null") as RegMarker | null;
+    return v && typeof v.id === "string" && ID_REG.test(v.id) && typeof v.t === "number" ? v : null;
+  } catch { return null; }
+}
+function writeRegMarker(m: RegMarker): void { try { localStorage.setItem(REG_KEY, JSON.stringify(m)); } catch { /* */ } }
+function clearRegMarker(): void { try { localStorage.removeItem(REG_KEY); } catch { /* */ } }
+const ID_REG = /^reg:[0-9a-f]{64}$/;
+function pixelDone(id: string): boolean {
+  try { const v = JSON.parse(localStorage.getItem(PX_KEY) ?? "[]"); return Array.isArray(v) && v.includes(id); } catch { return false; }
+}
+function markPixelDone(id: string): void {
+  try {
+    const v = JSON.parse(localStorage.getItem(PX_KEY) ?? "[]");
+    localStorage.setItem(PX_KEY, JSON.stringify([...(Array.isArray(v) ? v : []).filter((x: unknown) => x !== id), id].slice(-20)));
+  } catch { /* */ }
+}
+let resuming = false;
+
+/**
+ * Fires the Pixel half of a pending CompleteRegistration, at most once per event id. Safe to call on every page load
+ * and route change: it does nothing without a fresh marker, consent and a session. If the server never saw the event
+ * (the page unloaded before the answer), it asks again with the same id; "already_fired" means the server accepted it
+ * earlier, so only the Pixel copy is missing. Any other refusal (internal account, not new, no consent) drops it.
+ */
+export async function metaResumeRegistration(): Promise<void> {
+  if (resuming) return;
+  const m = readRegMarker();
+  if (!m) return;
+  if (Date.now() - m.t > REG_TTL_MS || pixelDone(m.id)) { clearRegMarker(); return; }
+  if (!metaAllowed()) return; // keep it: consent or the flags may arrive on the next page
+  resuming = true;
+  try {
+    let serverDone = m.srv === true || wasSent(m.id);
+    if (!serverDone) {
+      const s = signedInSession();
+      if (!s?.accessToken) return;
+      const r = await metaSend("CompleteRegistration", m.id, REG_PARAMS, { auth: s.accessToken, deferPixel: true });
+      if (r === null) return; // network trouble or a request already in flight: try again on the next page
+      if (!r.accepted && r.reason !== "already_fired") { clearRegMarker(); return; }
+      serverDone = true;
+    }
+    if (!serverDone || pixelDone(m.id) || !metaAllowed()) return;
+    markPixelDone(m.id); // before the call: at most once, even if the page unloads right now
+    clearRegMarker();
+    firePixel("CompleteRegistration", m.id, REG_PARAMS);
+  } finally {
+    resuming = false;
+  }
 }
