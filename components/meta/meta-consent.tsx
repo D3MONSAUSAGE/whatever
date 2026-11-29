@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useLocaleCode } from "@/lib/i18n/locale-context";
 import { registerConversionSink } from "@/lib/conversion-events";
-import { bannerWanted, configureMeta, metaCompleteRegistration, metaPageView, metaRegistrationStarted, privacySignal, readConsent, setConsent } from "@/lib/meta/client";
+import { bannerWanted, configureMeta, metaCompleteRegistration, metaPageView, metaResumeRegistration, metaRegistrationStarted, privacySignal, readConsent, setConsent } from "@/lib/meta/client";
 import { META_UI_EVENT, PRIVACY_CHOICES_EVENT } from "@/components/meta/privacy-choices-link";
 
 export const SIGNUP_COMPLETED_EVENT = "pekko:signup-completed";
@@ -66,6 +66,7 @@ export function MetaConsent({ pixel, capi, ldu }: { pixel: boolean; capi: boolea
     if (!ready) return;
     if (bannerWanted(pathname)) setView((v) => (v === "prefs" ? v : "banner"));
     metaPageView(pathname);
+    void metaResumeRegistration(); // Pixel half of a CompleteRegistration the previous page could not finish
   }, [ready, pathname]);
 
   if (view === "none") return null;
@@ -90,7 +91,7 @@ export function MetaConsent({ pixel, capi, ldu }: { pixel: boolean; capi: boolea
           <h2 id="pk-consent-title" className="font-bold leading-snug">{view === "banner" ? c.title : c.prefsTitle}</h2>
           {view === "banner" ? <p className="text-sm text-white/80">{c.body}</p>
             : <p className="text-sm text-white/80" data-testid="consent-state">{gpc ? c.gpc : consent === "granted" ? c.on : c.off}</p>}
-          <a href={locale === "es" ? "/privacy?lang=es" : "/privacy"} className="text-sm font-semibold text-[#FFC53D] underline underline-offset-4">{c.policy}</a>
+          <a href="/privacy" className="text-sm font-semibold text-[#FFC53D] underline underline-offset-4">{c.policy}</a>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap justify-end gap-2">

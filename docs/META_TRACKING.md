@@ -47,6 +47,12 @@ GPC/DNT, bot UA, consent cookie, rate limit, event name/id shape/page, QA, accou
 `fbq(track|trackCustom, name, params, {eventID})` with the **same id**, so Meta deduplicates the pair.
 Pixel loads with `fbq('set','autoConfig',false,id)` (no automatic events / form-field matching) and no advanced matching.
 
+## Browser (Pixel) events in Events Manager "Test events"
+Meta has no `test_event_code` for the Pixel (it is a Conversions API field only, and Pekko sends it there only on
+non-Production). Browser events appear in Test events only for a session started from the **"Test browser events"** launcher
+in Events Manager (it opens the site in a Meta-marked browser session); otherwise they show up in Overview/Diagnostics as
+"Browser" events within minutes. Deduplication = a Browser row and a Server row with the same name + event id merged.
+
 ## Limited Data Use (LDU)
 Every event is sent with Meta's Limited Data Use flag, with geolocation left to Meta (country `0`, state `0`), so Meta
 applies LDU wherever a US state privacy law calls for it (California and the other states Meta lists) and processes
@@ -71,6 +77,15 @@ uses the events (e.g. reduced ad optimization/measurement), so reported numbers 
 
 `guest_editor_opened` itself still fires twice for gallery → editor (existing behaviour, unchanged); Meta uses the
 per-draft id so it counts once.
+
+### CompleteRegistration: server copy now, Pixel copy on the next page
+Sign-up from the guest sheet ends in a full page load (`/dashboard/claim`), which cancels a Pixel request fired on the
+same page. So `metaCompleteRegistration` writes a one-shot marker (`localStorage pk_meta_reg` = event id + time, never a
+token, 10 min TTL), sends the server copy (keepalive), and the Pixel copy is fired by `metaResumeRegistration()` from
+the MetaConsent effect on whichever page is alive next (or after 4 s if the visitor stays), with the **same event id**.
+If the server never saw the event, it is asked again with that id; `already_fired` counts as accepted. At most once:
+`pk_meta_px` records the id before `fbq` is called. Refusals (internal, not new, no consent) drop the marker. Needs
+consent, no GPC/DNT, and the flags, exactly like every other event.
 
 ### Meaningful customization (Started and Completed)
 One definition for both events, in `customization()` (`lib/meta/shared.ts`), compared with the untouched document of the
@@ -126,7 +141,7 @@ excluded; other internal addresses stay excluded, so the exclusion test still wo
 (`internalTestAllowed` in `lib/server/meta-capi.ts`.) Use a fresh browser profile (no `pekko_internal` marker).
 
 ## Go-live
-1. Privacy text published (EN `/privacy`, ES `/privacy?lang=es`) — done Nov 28, 2026.
+1. Privacy text published (EN and ES at `/privacy`; Spanish is chosen by the `pekko_locale=es` cookie, e.g. via the language switch on any `/es/…` page. `?lang=es` is not supported on legal pages, only `?lang=en` for the English original) — done Nov 28, 2026.
 2. `META_CAPI_ACCESS_TOKEN` in Vercel as a Sensitive var, Preview first (Marketing installs it) — never in chat.
 3. Preview: `META_PIXEL_ENABLED=on`, `META_CAPI_ENABLED=on`, `META_TEST_EVENT_CODE`; run the Events Manager test plan.
 4. Production: token, then flags. The test code is ignored on Production anyway. Rollback: unset both flags (or
