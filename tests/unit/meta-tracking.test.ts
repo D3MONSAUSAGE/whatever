@@ -210,7 +210,7 @@ describe("CAPI sender", () => {
   it("posts to the Pekko pixel, retries 5xx with an identical body, never logs the token", async () => {
     const bodies: string[] = []; const urls: string[] = [];
     let n = 0;
-    const f = vi.fn(async (url: string, init: RequestInit) => { urls.push(url); bodies.push(String(init.body)); n++; return new Response(JSON.stringify({ fbtrace_id: "Abc" }), { status: n < 2 ? 503 : 200 }); });
+    const f = vi.fn(async (url: string, init: RequestInit) => { urls.push(url); bodies.push(String(init.body)); n++; return new Response(JSON.stringify({ fbtrace_id: "Abc", events_received: 1, messages: [] }), { status: n < 2 ? 503 : 200 }); });
     const logs: string[] = [];
     const spy = [vi.spyOn(console, "info").mockImplementation((m) => { logs.push(String(m)); }), vi.spyOn(console, "warn").mockImplementation((m) => { logs.push(String(m)); })];
     const r = await sendCapi(ev, { env: { META_CAPI_ACCESS_TOKEN: "SECRET-TOKEN-VALUE" }, fetchImpl: f as unknown as typeof fetch, sleep: async () => undefined });
@@ -220,7 +220,7 @@ describe("CAPI sender", () => {
     expect(bodies[0]).toBe(bodies[1]);
     expect(urls[0]).toMatch(/^https:\/\/graph\.facebook\.com\/v\d+\.\d\/3361990140675171\/events\?access_token=/);
     expect(logs.join("\n")).not.toContain("SECRET-TOKEN-VALUE");
-    expect(logs.join("\n")).toContain(`meta capi sent event=PageView id=pv:${PV} dpo=LDU/0/0 test=0 status=200`);
+    expect(logs.join("\n")).toContain(`meta capi sent event=PageView id=pv:${PV} dpo=LDU/0/0 test=0 fbp=0 fbc=0 status=200 received=1 fbtrace=Abc`);
     expect(JSON.parse(bodies[0]).data[0]).toMatchObject({ data_processing_options: ["LDU"], data_processing_options_country: 0, data_processing_options_state: 0 });
     expect(bodies[0]).not.toContain("SECRET-TOKEN-VALUE");
   });
@@ -264,17 +264,35 @@ describe("meaningful customization (MenuCreationStarted / Completed)", () => {
 
 describe("browser side", () => {
   class Store { m = new Map<string, string>(); get length() { return this.m.size; } key(i: number) { return [...this.m.keys()][i] ?? null; } getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { this.m.set(k, v); } removeItem(k: string) { this.m.delete(k); } }
-  let fetches: { url: string; body: Record<string, unknown> }[];
+  let fetches: { url: string; body: Record<string, unknown>; cookie?: string }[];
   let fbq: unknown[][];
   let nav: Record<string, unknown>;
   let client: typeof import("@/lib/meta/client");
   const doc = { cookie: "", head: { appendChild: vi.fn() }, createElement: () => ({}) };
+  // A cookie jar closer to a browser than a single string: several cookies, Max-Age=0 deletes, and an optional list of
+  // Domain values the browser refuses (public suffixes).
+  let jar: Map<string, string>; let refused: string[]; let setAttempts: string[];
+  const installJar = () => {
+    jar = new Map(); refused = []; setAttempts = [];
+    Object.defineProperty(doc, "cookie", {
+      configurable: true,
+      get: () => [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+      set: (raw: string) => {
+        const [pair, ...attrs] = raw.split(";").map((x) => x.trim());
+        const i = pair.indexOf("="); const k = pair.slice(0, i); const v = pair.slice(i + 1);
+        const dom = attrs.find((a) => /^domain=/i.test(a))?.slice(7);
+        setAttempts.push(`${k}${dom ? `@${dom}` : ""}`);
+        if (dom && refused.includes(dom)) return;
+        if (attrs.some((a) => /^max-age=0$/i.test(a)) || v === "") jar.delete(k); else jar.set(k, v);
+      },
+    });
+  };
 
   beforeEach(async () => {
     vi.resetModules();
     fetches = []; fbq = [];
     nav = {};
-    doc.cookie = ""; doc.head.appendChild.mockClear();
+    installJar(); doc.head.appendChild.mockClear();
     vi.stubGlobal("window", { reload: vi.fn() });
     vi.stubGlobal("document", doc);
     vi.stubGlobal("navigator", nav);
@@ -283,7 +301,7 @@ describe("browser side", () => {
     vi.stubGlobal("location", { href: "https://pekkotv.com/create", protocol: "https:", hostname: "pekkotv.com", reload: vi.fn() });
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
-      fetches.push({ url, body });
+      fetches.push({ url, body, cookie: document.cookie });
       return new Response(JSON.stringify({ accepted: true, event_id: body.event_id }));
     }));
     client = await import("@/lib/meta/client");
@@ -388,6 +406,86 @@ describe("browser side", () => {
     expect(calls[iLdu]).toEqual(["dataProcessingOptions", ["LDU"], 0, 0]);
     expect(iLdu).toBeGreaterThanOrEqual(0);
     expect(iLdu).toBeLessThan(iInit);
+  });
+  describe("_fbp / _fbc exist before the first server copy leaves", () => {
+    const FBP = /^fb\.1\.\d{13}\.\d{10}$/;
+    const allow = () => { client.configureMeta({ pixel: true, capi: true }); client.setConsent("granted"); };
+
+    it("Allow creates _fbp in Meta's format, so the very first PageView request already carries it", async () => {
+      allow();
+      expect(jar.get("_fbp")).toMatch(FBP);
+      const fbp = jar.get("_fbp")!;
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(fetches[0].cookie).toContain(`_fbp=${fbp}`);
+      // and the server accepts exactly that shape
+      const r = await decideMetaEvent(req({ event_name: "PageView", event_id: `pv:${PV}`, event_source_url: "https://pekkotv.com/", custom: {} }, headers({ cookie: `${GRANTED}; _fbp=${fbp}` })), deps());
+      expect(r.accepted && r.capi?.user_data.fbp).toBe(fbp);
+    });
+    it("an Allow given on an earlier visit (cookie already stored, no click now) still gets _fbp before the first send", async () => {
+      client.configureMeta({ pixel: true, capi: true });
+      jar.set(CONSENT_COOKIE, "g.1795900000");
+      expect(jar.has("_fbp")).toBe(false);
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.get("_fbp")).toMatch(FBP);
+      expect(fetches[0].cookie).toMatch(/_fbp=fb\.1\.\d{13}\.\d{10}/);
+    });
+    it("never replaces an existing _fbp or _fbc (the Pixel's own, or a previous visit's)", async () => {
+      (location as { href: string }).href = "https://pekkotv.com/?fbclid=NewClick";
+      client.configureMeta({ pixel: true, capi: true });
+      jar.set("_fbp", "fb.1.1795800000000.1111111111");
+      jar.set("_fbc", "fb.1.1795800000000.OldClick");
+      client.setConsent("granted");
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.get("_fbp")).toBe("fb.1.1795800000000.1111111111");
+      expect(jar.get("_fbc")).toBe("fb.1.1795800000000.OldClick");
+    });
+    it("a landing fbclid becomes _fbc (case kept) before the first send, even if the Allow was stored earlier", async () => {
+      (location as { href: string }).href = "https://pekkotv.com/create?utm_source=meta&fbclid=AbC_123";
+      client.configureMeta({ pixel: true, capi: true });
+      jar.set(CONSENT_COOKIE, "g.1795900000");
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.get("_fbc")).toMatch(/^fb\.1\.\d{13}\.AbC_123$/);
+      expect(fetches[0].cookie).toMatch(/_fbc=fb\.1\.\d{13}\.AbC_123/);
+    });
+    it("no fbclid, no _fbc invented", async () => {
+      allow();
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.has("_fbc")).toBe(false);
+    });
+    it("writes on the highest domain the browser accepts, falling back past a public suffix (vercel.app) like Meta's script", () => {
+      (location as { hostname: string }).hostname = "pantalla-git-x.vercel.app";
+      refused = [".vercel.app"];
+      allow();
+      expect(jar.get("_fbp")).toMatch(FBP);
+      expect(setAttempts.filter((a) => a.startsWith("_fbp"))).toEqual(["_fbp@.vercel.app", "_fbp@.pantalla-git-x.vercel.app"]);
+    });
+    it("production host: one cookie on .pekkotv.com, set once", () => {
+      allow();
+      expect(setAttempts.filter((a) => a.startsWith("_fbp"))).toEqual(["_fbp@.pekkotv.com"]);
+    });
+    it("creates nothing without consent, on Reject, or under GPC/DNT; Withdraw clears both", async () => {
+      client.configureMeta({ pixel: true, capi: true });
+      await client.metaSend("PageView", `pv:${PV}`);
+      client.setConsent("denied");
+      expect([...jar.keys()].filter((k) => k.startsWith("_fb"))).toEqual([]);
+      jar.clear(); jar.set(CONSENT_COOKIE, "g.1795900000");
+      nav.globalPrivacyControl = true;
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.has("_fbp")).toBe(false);
+      nav.globalPrivacyControl = undefined;
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.has("_fbp")).toBe(true);
+      client.setConsent("denied"); // withdraw
+      expect(jar.has("_fbp")).toBe(false);
+      expect(jar.has("_fbc")).toBe(false);
+    });
+    it("internal browsers and QA links get no cookie either", async () => {
+      client.configureMeta({ pixel: true, capi: true });
+      jar.set(CONSENT_COOKIE, "g.1795900000");
+      localStorage.setItem("pekko_internal", "1");
+      await client.metaSend("PageView", `pv:${PV}`);
+      expect(jar.has("_fbp")).toBe(false);
+    });
   });
   describe("CompleteRegistration Pixel copy survives the redirect", () => {
     const USER = "11111111-2222-3333-4444-555555555555";

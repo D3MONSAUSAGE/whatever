@@ -76,10 +76,7 @@ function cookieAttrs(maxAge: number): string {
 export function setConsent(state: "granted" | "denied"): void {
   const before = readConsent();
   document.cookie = `${CONSENT_COOKIE}=${consentValue(state)}${cookieAttrs(CONSENT_MAX_AGE_S)}`;
-  if (state === "granted" && landing && !readCookie(document.cookie, "_fbc")) {
-    // Same format and lifetime Meta's Pixel uses for _fbc; fbclid unchanged (case-sensitive).
-    document.cookie = `_fbc=fb.1.${landing.at}.${landing.fbclid}${cookieAttrs(90 * 24 * 60 * 60)}`;
-  }
+  if (state === "granted") ensureFbCookies();
   if (state === "denied") {
     const host = location.hostname;
     const domains = ["", host, `.${host}`, `.${host.split(".").slice(-2).join(".")}`];
@@ -88,6 +85,47 @@ export function setConsent(state: "granted" | "denied"): void {
     }
     if (before === "granted" || window.fbq) location.reload();
   }
+}
+
+// ---------------------------------------------------------------- _fbp / _fbc
+
+const FB_COOKIE_MAX_AGE_S = 90 * 24 * 60 * 60;
+
+/**
+ * Writes a Meta cookie the way fbevents.js does: on the highest domain the browser accepts (".pekkotv.com", or the exact
+ * host where the parent is a public suffix such as vercel.app), so the Pixel and this code see ONE cookie, not two.
+ * The write is verified by reading it back; a rejected Domain falls through to the next candidate.
+ */
+function writeFbCookie(name: string, value: string): void {
+  const host = location.hostname;
+  const labels = host.split(".");
+  const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+  const domains: string[] = [];
+  if (!ip && labels.length > 1) for (let n = 2; n <= labels.length; n++) domains.push(`.${labels.slice(-n).join(".")}`);
+  domains.push("");
+  for (const d of domains) {
+    document.cookie = `${name}=${value}${cookieAttrs(FB_COOKIE_MAX_AGE_S)}${d ? `; Domain=${d}` : ""}`;
+    if (readCookie(document.cookie, name) === value) return;
+  }
+}
+
+function randomDigits(): string {
+  const a = new Uint32Array(1);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") crypto.getRandomValues(a);
+  else a[0] = Math.floor(Math.random() * 4294967296);
+  return String(a[0]).padStart(10, "0");
+}
+
+/**
+ * After consent only. The Conversions API copy of the very first event of a visit used to leave without `fbp`: the server
+ * copy is requested BEFORE fbevents.js has loaded and created _fbp. So, in Meta's documented format (fb.1.<ms>.<random>)
+ * we create _fbp ourselves when it is missing (fbevents.js then reuses the existing cookie, so browser and server share
+ * one value), and turn the landing page's fbclid into _fbc (fb.1.<ms>.<fbclid>, case kept) when no _fbc exists yet.
+ */
+export function ensureFbCookies(): void {
+  if (typeof document === "undefined") return;
+  if (!readCookie(document.cookie, "_fbp")) writeFbCookie("_fbp", `fb.1.${Date.now()}.${randomDigits()}`);
+  if (landing && !readCookie(document.cookie, "_fbc")) writeFbCookie("_fbc", `fb.1.${landing.at}.${landing.fbclid}`);
 }
 
 /** Every rule that must hold before anything Meta happens in this browser. */
@@ -154,6 +192,7 @@ export async function metaSend(name: MetaEventName, eventId: string, custom: Cus
   const once = name !== "PageView";
   if (once && (wasSent(eventId) || inflight.has(eventId))) return null;
   inflight.add(eventId);
+  ensureFbCookies(); // so even the first server copy of a visit carries fbp (and fbc from the landing fbclid)
   const params = filterCustom(name, custom);
   try {
     const f = opts.fetchImpl ?? fetch;
