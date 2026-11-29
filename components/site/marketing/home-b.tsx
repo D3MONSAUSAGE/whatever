@@ -12,7 +12,7 @@ import type { Locale, T } from "@/lib/i18n/index";
 import "@/components/site/marketing/home-b.css";
 
 /**
- * Home page, Option B ("Beautiful digital menus on your TV in minutes."), approved November 2026.
+ * Home page, Option B ("Beautiful digital signage on your TV in minutes."), approved November 2026.
  * The TV is the thesis: on a phone the first screen is the headline, a real Pekko template on a TV, one CTA,
  * the trial line and the Smart TV line. Every board shown is a real template rendered by the production
  * renderer with Pekko's own sample content. Copy never states a fixed number of templates.

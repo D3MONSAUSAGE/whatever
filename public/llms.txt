@@ -1,0 +1,40 @@
+# Pekko
+
+Pekko is digital signage for businesses. It turns a compatible smart TV into a digital menu board or promo screen, with no extra hardware box. Branded menus, photos, video and playlists are included. Pekko runs in the smart TV's web browser and is tested on LG, Samsung, Vizio and Insignia.
+
+Pekko is independent software made in Los Angeles by Francisco Lopez.
+
+## Product
+
+- Home: https://pekkotv.com/
+- Features: https://pekkotv.com/features
+- Pricing: https://pekkotv.com/pricing
+- FAQ: https://pekkotv.com/faq
+- About: https://pekkotv.com/about
+- Changelog: https://pekkotv.com/changelog
+- Create a menu: https://pekkotv.com/create
+
+Spanish-language versions of the marketing pages are at https://pekkotv.com/es and the matching /es/... paths.
+
+The gallery has 46 designs (professional templates plus original layouts). Every plan includes every feature.
+
+## Pricing
+
+Prices are in US dollars, billed monthly. Taxes may apply.
+
+- Starter: $19/month for 1 screen
+- Business: $39/month for up to 3 screens
+- Multi-screen: $59/month for up to 5 screens
+
+Every plan starts with a 14-day free trial, with no credit card required. The trial includes every feature on up to 5 screens.
+
+## Help and legal
+
+- Support: https://pekkotv.com/support
+- Contact: https://pekkotv.com/contact
+- Email: support@pekkotv.com
+- Terms of Service: https://pekkotv.com/terms
+- Privacy Policy: https://pekkotv.com/privacy
+- Delete your account: https://pekkotv.com/account-deletion
+
+The official legal text is English. Spanish courtesy translations are available on the same legal URLs.

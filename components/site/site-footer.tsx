@@ -8,7 +8,7 @@ import { LanguageSelectBase } from "@/components/i18n/language-select-base";
 import { PrivacyChoicesLink } from "@/components/meta/privacy-choices-link";
 
 const COLS: { title: MessageKey; links: [MessageKey, string][] }[] = [
-  { title: "footer.product", links: [["nav.features", "/features"], ["nav.pricing", "/pricing"], ["nav.faq", "/faq"], ["footer.startTrial", "/signup"], ["nav.login", "/login"]] },
+  { title: "footer.product", links: [["nav.features", "/features"], ["nav.pricing", "/pricing"], ["nav.faq", "/faq"], ["footer.changelog", "/changelog"], ["footer.startTrial", "/signup"], ["nav.login", "/login"]] },
   { title: "footer.help", links: [["common.support", "/support"], ["footer.contact", "/contact"]] },
   { title: "footer.legal", links: [["footer.terms", "/terms"], ["footer.privacy", "/privacy"], ["footer.billingTerms", "/terms#billing"], ["footer.deleteAccount", "/account-deletion"]] },
 ];

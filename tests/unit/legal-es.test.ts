@@ -44,6 +44,14 @@ const noQuery = () => ({ searchParams: Promise.resolve({}) });
 
 beforeEach(() => { cookieLocale = undefined; });
 
+
+function metaTitle(meta: { title?: unknown }) {
+  const title = meta.title;
+  if (typeof title === "string") return title;
+  if (title && typeof title === "object" && "absolute" in title) return String((title as { absolute?: string }).absolute ?? "");
+  return "";
+}
+
 describe("Legal ES: English stays byte-identical", () => {
   it("Terms and Privacy render exactly the golden captured on main, with the same dates", async () => {
     for (const loc of [undefined, "en"]) {
@@ -53,14 +61,14 @@ describe("Legal ES: English stays byte-identical", () => {
     }
     expect(golden.terms.updated).toBe(LEGAL_UPDATED);
     expect(golden.privacy.dateLine).toBe(`Effective ${LEGAL_PRIVACY_UPDATED}. Last updated ${LEGAL_PRIVACY_UPDATED}.`);
-    expect((await termsMeta(noQuery())).title).toBe("Terms of Service · Pekko");
-    expect((await privacyMeta(noQuery())).title).toBe("Privacy Policy · Pekko");
+    expect(metaTitle(await termsMeta(noQuery()))).toBe("Pekko Terms of Service | Digital Signage");
+    expect(metaTitle(await privacyMeta(noQuery()))).toBe("Pekko Privacy Policy | Digital Signage");
   });
   it("?lang=en shows the governing English original to a Spanish visitor, byte-identical", async () => {
     cookieLocale = "es";
     expect(legalPageSnapshot(await terms({ lang: "en" }))).toEqual(golden.terms);
     expect(legalPageSnapshot(await privacy({ lang: "en" }))).toEqual(golden.privacy);
-    expect((await termsMeta({ searchParams: Promise.resolve({ lang: "en" }) })).title).toBe("Terms of Service · Pekko");
+    expect(metaTitle(await termsMeta({ searchParams: Promise.resolve({ lang: "en" }) }))).toBe("Pekko Terms of Service | Digital Signage");
   });
   it("billing disclosure, trial card and FAQ billing answers are unchanged in English", async () => {
     expect(html(createElement(BillingDisclosure))).toBe(golden.billingDisclosure);
@@ -81,8 +89,8 @@ describe("Legal ES: Spanish courtesy translation", () => {
       expect(p.html).not.toContain("These terms cover");
     }
     expect(COURTESY_NOTICE_ES).toBe("Esta traducción es solo para su comodidad. La versión en inglés es la que rige; en caso de discrepancia, prevalece la versión en inglés.");
-    expect((await termsMeta(noQuery())).title).toBe("Términos del servicio · Pekko");
-    expect((await privacyMeta(noQuery())).title).toBe("Política de privacidad · Pekko");
+    expect(metaTitle(await termsMeta(noQuery()))).toBe("Términos del servicio de Pekko | Señalización");
+    expect(metaTitle(await privacyMeta(noQuery()))).toBe("Política de privacidad de Pekko | Señalización");
   });
   it("keeps every number, price and date identical between EN and ES", async () => {
     cookieLocale = "es";

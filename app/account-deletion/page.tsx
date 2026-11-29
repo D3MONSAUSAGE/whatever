@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicPage } from "@/components/public-page";
 import { ContactBlock } from "@/components/contact-block";
-import { AccountDeletionEs, ACCOUNT_DELETION_TITLE_ES } from "@/components/legal/account-deletion-es";
+import { AccountDeletionEs } from "@/components/legal/account-deletion-es";
 import { showSpanishLegal, type LegalParams } from "@/lib/legal-locale";
+import { LEGAL_META, legalMetadata } from "@/lib/seo";
 
 export async function generateMetadata({ searchParams }: { searchParams: LegalParams }): Promise<Metadata> {
-  return { title: (await showSpanishLegal(searchParams)) ? ACCOUNT_DELETION_TITLE_ES : "Delete your account · Pekko" };
+  const locale = (await showSpanishLegal(searchParams)) ? "es" : "en";
+  const copy = LEGAL_META["account-deletion"][locale];
+  return legalMetadata({ path: "/account-deletion", locale, title: copy.title, description: copy.description });
 }
 
 const DELETED = [
