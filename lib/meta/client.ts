@@ -110,6 +110,9 @@ export function loadPixel(): void {
   // Meta's script otherwise sends its own PageView (no event id) on every history.pushState; Pekko sends exactly one
   // PageView per view, with the same id as the server copy (metaPageView), so the automatic one is turned off.
   q.disablePushState = true;
+  // ...and the script drops a repeat PageView within one page load unless told otherwise, which would leave later
+  // route changes with a server copy only. Each of our PageViews has its own id, so all of them are sent.
+  q.allowDuplicatePageViews = true;
   window.fbq = q; if (!window._fbq) window._fbq = q;
   const s = document.createElement("script");
   s.async = true;
