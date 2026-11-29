@@ -146,3 +146,20 @@ excluded; other internal addresses stay excluded, so the exclusion test still wo
 3. Preview: `META_PIXEL_ENABLED=on`, `META_CAPI_ENABLED=on`, `META_TEST_EVENT_CODE`; run the Events Manager test plan.
 4. Production: token, then flags. The test code is ignored on Production anyway. Rollback: unset both flags (or
    set to `off`) and redeploy.
+
+
+## _fbp and _fbc on the very first event
+
+The Conversions API copy of an event is requested before fbevents.js has loaded, so on a visitor's first event the browser
+had no `_fbp` yet and Meta reported low `fbp` coverage. After consent (on Allow, and before every send for an Allow stored on
+an earlier visit) `ensureFbCookies()` (lib/meta/client.ts):
+
+- creates `_fbp` in Meta's documented format `fb.1.<ms>.<10 random digits>` when none exists; fbevents.js then reuses it, so the Pixel and the
+  server copy carry one value (checked with the real fbevents.js: every `tr` hit has the same `fbp` as the cookie);
+- creates `_fbc` = `fb.1.<ms>.<fbclid>` (case kept) from the landing page's fbclid when none exists;
+- never overwrites an existing `_fbp`/`_fbc`, and creates nothing without Allow, under GPC/DNT, on internal browsers or QA links;
+- writes on the highest domain the browser accepts (".pekkotv.com"; the exact host under a public suffix such as vercel.app), like Meta's script;
+- Withdraw deletes both, as before.
+
+The server log line adds presence flags only: `meta capi sent event=… id=… dpo=LDU/0/0 test=0|1 fbp=0|1 fbc=0|1 status=200 received=1 fbtrace=…`
+(`received` is Meta's `events_received` count; no other part of the response and never the token).
