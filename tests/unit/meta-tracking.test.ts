@@ -382,7 +382,9 @@ describe("browser side", () => {
     calls.push(...q);
     const iLdu = calls.findIndex((c) => c[0] === "dataProcessingOptions");
     const iInit = calls.findIndex((c) => c[0] === "init");
-    expect((window as unknown as { fbq: { disablePushState?: boolean } }).fbq.disablePushState).toBe(true); // no automatic id-less PageView
+    const f = (window as unknown as { fbq: { disablePushState?: boolean; allowDuplicatePageViews?: boolean } }).fbq;
+    expect(f.disablePushState).toBe(true); // no automatic id-less PageView
+    expect(f.allowDuplicatePageViews).toBe(true); // every route-change PageView (own id) is sent, not dropped as a repeat
     expect(calls[iLdu]).toEqual(["dataProcessingOptions", ["LDU"], 0, 0]);
     expect(iLdu).toBeGreaterThanOrEqual(0);
     expect(iLdu).toBeLessThan(iInit);
