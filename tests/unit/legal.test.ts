@@ -62,7 +62,10 @@ describe("published legal pages", () => {
     expect(privacy).toMatch(/first-party cookie and your browser/);
     expect(privacy).toMatch(/we do not overwrite it later/);
     expect(privacy).toMatch(/The copy on your account is deleted when your account is deleted/);
-    expect(privacy).toMatch(/we don&apos;t use advertising pixels. We do use one third-party analytics service, HeyCatch, described below./);
+    expect(privacy).not.toMatch(/we don&apos;t use advertising pixels/);
+    expect(privacy).toMatch(/We don&apos;t share these campaign tags or the referrer with advertisers or ad networks./);
+    expect(privacy).toMatch(/Marketing cookies and Meta/);
+    expect(privacy).toMatch(/Limited Data Use/);
     expect(privacy).toMatch(/measure which ads and channels bring new sign-ups/);
     expect(privacy).toMatch(/does not include an advertising network. It uses two kinds of website analytics/);
     expect(privacy).toMatch(/HeyCatch/);

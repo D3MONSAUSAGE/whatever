@@ -20,15 +20,34 @@ export function isAllowedPixelId(id: unknown): boolean {
   return id === META_PIXEL_ID;
 }
 
-/** A flag is on only when it is exactly "true" (case-insensitive, trimmed). Unset, "1", "on" etc. stay off. */
+/** A flag is on only when it is "true" or "on" (case-insensitive, trimmed). Unset, "1", "yes", "off" etc. stay off. */
 export function flagOn(v: string | undefined | null): boolean {
-  return (v ?? "").trim().toLowerCase() === "true";
+  const s = (v ?? "").trim().toLowerCase();
+  return s === "true" || s === "on";
 }
 
-export type MetaFlags = { pixel: boolean; capi: boolean };
+/** `ldu`: Meta Limited Data Use (US state privacy laws), on unless META_LDU is "off"/"false". */
+export type MetaFlags = { pixel: boolean; capi: boolean; ldu?: boolean };
 
 export function metaFlags(env: Record<string, string | undefined> = process.env): MetaFlags {
-  return { pixel: flagOn(env.META_PIXEL_ENABLED), capi: flagOn(env.META_CAPI_ENABLED) };
+  return { pixel: flagOn(env.META_PIXEL_ENABLED), capi: flagOn(env.META_CAPI_ENABLED), ldu: lduOn(env) };
+}
+
+/** Limited Data Use is on by default; only an explicit "off"/"false" turns it off. */
+export function lduOn(env: Record<string, string | undefined> = process.env): boolean {
+  const s = (env.META_LDU ?? "").trim().toLowerCase();
+  return !(s === "off" || s === "false");
+}
+
+/**
+ * Meta Limited Data Use with country 0 / state 0: Meta geolocates each event and applies LDU where a US state
+ * privacy law requires it (e.g. California, Colorado, Connecticut, …). Same values for the Pixel and the CAPI.
+ */
+export const LDU = { options: ["LDU"] as const, country: 0, state: 0 };
+
+/** Production deployments never send a Meta test event code. */
+export function isProductionEnv(env: Record<string, string | undefined> = process.env): boolean {
+  return env.VERCEL_ENV === "production";
 }
 
 /** Whether anything Meta-related (banner, link, script, endpoint) is active at all. */
@@ -165,7 +184,7 @@ export const CUSTOM_ALLOWLIST: Record<MetaEventName, Record<string, Rule>> = {
     template_preselected: { type: "boolean" },
   },
   MenuCreationStarted: {
-    trigger: { type: "string", values: ["item_changed", "item_added"] },
+    trigger: { type: "string", values: ["item_changed", "item_added", "text_changed", "photo_added"] },
     template_id: TEMPLATE_ID,
     draft_ordinal: { type: "number", min: 1, max: 50 },
     first_for_session: { type: "boolean" },
@@ -247,23 +266,52 @@ export function fbCookieValue(v: string | null | undefined): string | null {
   return v && /^fb\.\d\.\d{10,14}\.[A-Za-z0-9_.-]{1,500}$/.test(v) ? v : null;
 }
 
-// ---------------------------------------------------------------- genuine customization (MenuCreationStarted / Completed)
+// ---------------------------------------------------------------- meaningful customization (MenuCreationStarted / Completed)
 
-export type ItemLike = { name?: unknown; price?: unknown };
-export type DocLike = { sections?: { items?: ItemLike[] }[] | null };
+export type ItemLike = { name?: unknown; price?: unknown; imageMediaId?: unknown };
+export type DocLike = {
+  title?: unknown; subtitle?: unknown; footer?: unknown; featureTitle?: unknown; featureDetail?: unknown;
+  imageMediaId?: unknown; logoMediaId?: unknown;
+  sections?: { name?: unknown; items?: ItemLike[] }[] | null;
+};
 
 const norm = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").toLowerCase() : "");
+/** Text fields of a board a visitor writes: headline, subtitle, footer, promo band. (Not the draft's own name.) */
+const TEXT_FIELDS = ["title", "subtitle", "footer", "featureTitle", "featureDetail"] as const;
+/** Photos the visitor uploaded in the guest editor (lib/guest-draft.ts ids); bundled stock photos never count. */
+const isUpload = (v: unknown) => typeof v === "string" && v.startsWith("guest:");
+
+export type Customization = {
+  itemCount: number;
+  /** Items whose (name, price) differ from the template's, with both filled. */
+  customized: number;
+  added: boolean;
+  changed: boolean;
+  /** A headline / subtitle / footer / promo / section text set to something new (not cleared). */
+  textChanged: boolean;
+  /** The visitor uploaded a photo or logo. */
+  photoAdded: boolean;
+  /** Meaningful customization: any of the above. Untouched templates, colour/font/layout-only changes never count. */
+  meaningful: boolean;
+  trigger: "item_changed" | "item_added" | "text_changed" | "photo_added" | null;
+};
 
 /**
- * Items the visitor really customized, compared with the template's own sample items (spec §6):
- * an item counts when it has a name AND a price, and that (name, price) pair is not one of the template's defaults
- * (so an edited name or price counts, an added item with a name and price counts, untouched sample items never do).
+ * Whether the visitor really customized the board, compared with the template it started from (spec §6, as amended
+ * by Francisco on Nov 28: simple menus and promotional boards qualify). Meaningful = at least one of:
+ *  - an item with a name AND a price whose (name, price) pair is not one of the template's (edited or added item);
+ *  - a headline, subtitle, footer, promo or section heading changed to new, non-empty text;
+ *  - an uploaded photo or logo.
+ * Never: the untouched template, reloads, colour/font/layout/stock-photo changes, clearing text, or the draft name.
  */
-export function customization(doc: DocLike, templateItems: ItemLike[]): { itemCount: number; customized: number; added: boolean; changed: boolean } {
-  const defaults = new Set(templateItems.map((i) => `${norm(i.name)}\u0000${norm(i.price)}`));
-  const defaultNames = new Set(templateItems.map((i) => norm(i.name)));
-  let itemCount = 0, customized = 0, added = false, changed = false;
+export function customization(doc: DocLike, template: DocLike | ItemLike[]): Customization {
+  const tpl: DocLike = Array.isArray(template) ? { sections: [{ items: template }] } : template;
+  const tplItems = (tpl.sections ?? []).flatMap((s) => s.items ?? []);
+  const defaults = new Set(tplItems.map((i) => `${norm(i.name)}\u0000${norm(i.price)}`));
+  const defaultNames = new Set(tplItems.map((i) => norm(i.name)));
+  let itemCount = 0, customized = 0, added = false, changed = false, photoAdded = false;
   for (const s of doc.sections ?? []) for (const i of s.items ?? []) {
+    if (isUpload(i.imageMediaId)) photoAdded = true;
     const name = norm(i.name), price = norm(i.price);
     if (!name && !price) continue;
     itemCount++;
@@ -272,21 +320,24 @@ export function customization(doc: DocLike, templateItems: ItemLike[]): { itemCo
     customized++;
     if (defaultNames.has(name)) changed = true; else added = true;
   }
-  return { itemCount, customized, added, changed };
+  if (isUpload(doc.imageMediaId) || isUpload(doc.logoMediaId)) photoAdded = true;
+  const tplTexts = new Set<string>([...TEXT_FIELDS.map((k) => norm(tpl[k])), ...(tpl.sections ?? []).map((s) => norm(s.name))].filter(Boolean));
+  const texts = [...TEXT_FIELDS.map((k) => norm(doc[k])), ...(doc.sections ?? []).map((s) => norm(s.name))];
+  const textChanged = texts.some((t) => t && !tplTexts.has(t));
+  const trigger = changed ? "item_changed" : added ? "item_added" : textChanged ? "text_changed" : photoAdded ? "photo_added" : null;
+  return { itemCount, customized, added, changed, textChanged, photoAdded, meaningful: trigger !== null, trigger };
 }
 
 /**
- * MenuCreationCompleted definition. PROVISIONAL: the spec's proposal (N = 3, finish actions Save / Preview full screen /
- * Continue-Create account), mapped onto the shipped guest editor buttons. Claude's code has no completed-menu
- * definition of its own; confirm before Meta is turned on (docs/META_TRACKING.md).
+ * MenuCreationCompleted (Francisco, Nov 28): meaningful customization (above) followed by an explicit finish action.
+ * No minimum item count. Once per draft (`<draft>:completed`).
  */
 export const MENU_COMPLETED = {
-  minCustomizedItems: 3,
   /** guest editor action → spec trigger_action */
   finishActions: {
     save: "save",
     preview: "preview_full_screen",
-    // "Show on TV", "Share" and "Download" all open the create-account sheet in the shipped flow.
+    // "Show on my TV", "Share" and "Download" all open the create-account sheet in the shipped flow.
     display: "continue_create_account",
     share: "continue_create_account",
     download: "continue_create_account",

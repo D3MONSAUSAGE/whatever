@@ -9,8 +9,8 @@
  */
 import {
   CONSENT_COOKIE, CONSENT_MAX_AGE_S, META_EVENTS, META_PIXEL_ID, MENU_COMPLETED, consentValue, customization, filterCustom,
-  isAllowedPixelId, isBannerPath, isMetaPagePath, isQaUrl, metaEventId, parseConsent, readCookie,
-  type ConsentState, type CustomData, type DocLike, type FinishAction, type ItemLike, type MetaEventName, type MetaFlags,
+  LDU, fbclidOf, isAllowedPixelId, isBannerPath, isMetaPagePath, isQaUrl, metaEventId, parseConsent, readCookie,
+  type ConsentState, type CustomData, type DocLike, type FinishAction, type MetaEventName, type MetaFlags,
 } from "@/lib/meta/shared";
 
 type Fbq = ((...args: unknown[]) => void) & { callMethod?: (...a: unknown[]) => void; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown };
@@ -21,7 +21,14 @@ let flags: MetaFlags | null = null;
 /** Called once by <MetaConsent> (rendered only when a flag is on). Until then everything stays off. */
 export function configureMeta(f: MetaFlags | null): void {
   flags = f && (f.pixel || f.capi) && isAllowedPixelId(META_PIXEL_ID) ? f : null;
+  if (flags && typeof location !== "undefined" && !landing) {
+    // The ad click id of the page this tab landed on, kept in memory only (no storage, no cookie) until the visitor
+    // chooses. If they allow marketing cookies later on another page of the same visit, it becomes _fbc then.
+    const id = fbclidOf(location.href);
+    if (id) landing = { fbclid: id, at: Date.now() };
+  }
 }
+let landing: { fbclid: string; at: number } | null = null;
 export function metaConfigured(): boolean {
   return flags !== null;
 }
@@ -69,6 +76,10 @@ function cookieAttrs(maxAge: number): string {
 export function setConsent(state: "granted" | "denied"): void {
   const before = readConsent();
   document.cookie = `${CONSENT_COOKIE}=${consentValue(state)}${cookieAttrs(CONSENT_MAX_AGE_S)}`;
+  if (state === "granted" && landing && !readCookie(document.cookie, "_fbc")) {
+    // Same format and lifetime Meta's Pixel uses for _fbc; fbclid unchanged (case-sensitive).
+    document.cookie = `_fbc=fb.1.${landing.at}.${landing.fbclid}${cookieAttrs(90 * 24 * 60 * 60)}`;
+  }
   if (state === "denied") {
     const host = location.hostname;
     const domains = ["", host, `.${host}`, `.${host.split(".").slice(-2).join(".")}`];
@@ -102,6 +113,8 @@ export function loadPixel(): void {
   s.src = "https://connect.facebook.net/en_US/fbevents.js";
   document.head.appendChild(s);
   q("set", "autoConfig", false, META_PIXEL_ID);
+  // Limited Data Use (country 0 / state 0: Meta geolocates and applies it under US state privacy laws). Before init.
+  if (flags.ldu !== false) q("dataProcessingOptions", [...LDU.options], LDU.country, LDU.state);
   q("init", META_PIXEL_ID);
 }
 
@@ -196,26 +209,26 @@ export function metaEditorOpened(draftId: string, source: string, templatePresel
 
 /**
  * MenuCreationStarted (the optimization event): on the editor's draft change (the same place guest_customization_started
- * fires), but only once an item's name or price really differs from the template sample, or the visitor added an item
- * with a name and a price. Once per draft, id `<draft>:started`.
+ * fires), but only once the board is meaningfully customized vs its template (lib/meta/shared.ts `customization`).
+ * Once per draft, id `<draft>:started`.
  */
-export function metaDraftChanged(draftId: string, doc: DocLike, templateItems: ItemLike[], templateId: string): void {
+export function metaDraftChanged(draftId: string, doc: DocLike, template: DocLike, templateId: string): void {
   currentDraft = draftId;
   if (!metaAllowed() || signedInSession() || wasSent(metaEventId.started(draftId))) return;
-  const c = customization(doc, templateItems);
-  if (c.customized < 1) return;
+  const c = customization(doc, template);
+  if (!c.meaningful || !c.trigger) return;
   const n = ordinal("pk_meta_started", draftId);
   void metaSend("MenuCreationStarted", metaEventId.started(draftId), {
-    trigger: c.changed ? "item_changed" : "item_added", template_id: templateId, draft_ordinal: n, first_for_session: n === 1,
+    trigger: c.trigger, template_id: templateId, draft_ordinal: n, first_for_session: n === 1,
   });
 }
 
-/** MenuCreationCompleted (judged, not optimized): a finish action with at least N customized items. Once per draft. */
-export function metaFinishAction(draftId: string, doc: DocLike, templateItems: ItemLike[], templateId: string, action: FinishAction): void {
+/** MenuCreationCompleted (judged, not optimized): meaningful customization, then a finish action. Once per draft. */
+export function metaFinishAction(draftId: string, doc: DocLike, template: DocLike, templateId: string, action: FinishAction): void {
   currentDraft = draftId;
   if (!metaAllowed() || signedInSession() || wasSent(metaEventId.completed(draftId))) return;
-  const c = customization(doc, templateItems);
-  if (c.customized < MENU_COMPLETED.minCustomizedItems) return;
+  const c = customization(doc, template);
+  if (!c.meaningful) return;
   const n = ordinal("pk_meta_completed", draftId);
   void metaSend("MenuCreationCompleted", metaEventId.completed(draftId), {
     item_count: c.itemCount, customized_item_count: c.customized, template_id: templateId,

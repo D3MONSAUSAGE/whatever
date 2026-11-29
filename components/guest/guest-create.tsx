@@ -26,10 +26,10 @@ import { browserSignedIn } from "@/lib/funnel-client";
 import { metaDraftChanged, metaEditorOpened, metaFinishAction } from "@/lib/meta/client";
 import type { FinishAction } from "@/lib/meta/shared";
 
-/** The design's own sample items (the template defaults genuine customization is measured against) and its id. */
-function templateOf(doc: LayoutDocument): { items: { name: string; price: string }[]; id: string } {
+/** The design's untouched document (what meaningful customization is measured against) and its id. */
+function templateOf(doc: LayoutDocument): { doc: LayoutDocument | Record<string, never>; id: string } {
   const design = designById(doc.design ?? "");
-  return design ? { items: design.sample.sections.flatMap((s) => s.items), id: design.id } : { items: [], id: "custom" };
+  return design ? { doc: designDocument(design), id: design.id } : { doc: {}, id: "custom" };
 }
 
 type Phase = "loading" | "resume" | "gallery" | "editor";
@@ -140,9 +140,9 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
     const next: GuestDraft = { ...d, document: doc, name };
     if (!d.edited) { next.edited = true; conversion("guest_customization_started", { design: doc.design ?? doc.template ?? "" }); }
     commit(next, 400);
-    // Meta MenuCreationStarted (no-op unless enabled + consented): first change that really customizes an item.
+    // Meta MenuCreationStarted (no-op unless enabled + consented): first meaningful customization of this draft.
     const tpl = templateOf(doc);
-    metaDraftChanged(d.draftId, doc, tpl.items, tpl.id);
+    metaDraftChanged(d.draftId, doc, tpl.doc, tpl.id);
   }, [commit]);
   // Save at once when the page is hidden (tab switch, app switch, navigation): nothing waits on the debounce.
   useEffect(() => {
@@ -182,7 +182,7 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
     const doc = latest.current?.doc ?? d?.document;
     if (!d || !doc) return;
     const tpl = templateOf(doc);
-    metaFinishAction(d.draftId, doc, tpl.items, tpl.id, action);
+    metaFinishAction(d.draftId, doc, tpl.doc, tpl.id, action);
   }
   function ask(action: GuestAction) {
     conversion("guest_action_clicked", { detail: action });

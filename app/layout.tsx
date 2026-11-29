@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={locale} className={inter.variable}>
       <body className={`${inter.className} antialiased`}>
-        <LocaleProvider initial={locale}><SignupAttribution /><HeyCatchIdentity />{metaActive(meta) ? <MetaConsentLoader pixel={meta.pixel} capi={meta.capi} /> : null}{children}</LocaleProvider>
+        <LocaleProvider initial={locale}><SignupAttribution /><HeyCatchIdentity />{metaActive(meta) ? <MetaConsentLoader pixel={meta.pixel} capi={meta.capi} ldu={meta.ldu !== false} /> : null}{children}</LocaleProvider>
       </body>
     </html>
   );

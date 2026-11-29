@@ -3,15 +3,18 @@
 Spec: Marketing's `pekko-tracking-spec_v2.md` rev 2.2. Built on the existing analytics (docs/ANALYTICS_EVENTS.md): no
 second funnel, no new table, no migration. **Off by default. Nothing is visible and nothing is sent while
 `META_PIXEL_ENABLED` and `META_CAPI_ENABLED` are unset.** Turning it on needs Francisco's approval, the privacy-policy
-update live, and an Events Manager test (see "Go-live").
+update live, and an Events Manager test (see "Go-live"). Decisions approved by Francisco on Nov 28, 2026 (3:40 PM PT):
+privacy text published, completed-menu rule below, Limited Data Use on.
 
 ## Switches and secrets (server env only)
 | Variable | Meaning |
 |---|---|
-| `META_PIXEL_ENABLED` | `"true"` = consent banner + browser Pixel after Allow. Anything else = off. |
-| `META_CAPI_ENABLED` | `"true"` = consent banner + server Conversions API copy after Allow. Anything else = off. |
-| `META_CAPI_ACCESS_TOKEN` | Conversions API token. Never in code, logs or the client bundle. Without it CAPI sends nothing. |
-| `META_TEST_EVENT_CODE` | Optional Events Manager test code (preview only; empty in Production). |
+| `META_PIXEL_ENABLED` | `"true"` or `"on"` = consent banner + browser Pixel after Allow. Anything else = off. |
+| `META_CAPI_ENABLED` | `"true"` or `"on"` = consent banner + server Conversions API copy after Allow. Anything else = off. |
+| `META_CAPI_ACCESS_TOKEN` | Conversions API token (Sensitive env var, installed by Marketing). Never in code, logs or the client bundle. Without it CAPI sends nothing. |
+| `META_TEST_EVENT_CODE` | Optional Events Manager test code. Applied only when set, and **ignored on Production deployments** (`VERCEL_ENV=production`) even if set. |
+| `META_LDU` | Limited Data Use, **on by default**. `"off"`/`"false"` turns it off (not recommended). |
+| `META_ALLOW_INTERNAL_TEST` | Preview-only test override, see "Testing CompleteRegistration". Never effective on Production. |
 | `META_GRAPH_VERSION` | Optional, default `v27.0`. |
 
 Pixel id: `3361990140675171` (Pekko TV Pixel), hard-coded in `lib/meta/shared.ts`; any other id disables Meta
@@ -44,34 +47,62 @@ GPC/DNT, bot UA, consent cookie, rate limit, event name/id shape/page, QA, accou
 `fbq(track|trackCustom, name, params, {eventID})` with the **same id**, so Meta deduplicates the pair.
 Pixel loads with `fbq('set','autoConfig',false,id)` (no automatic events / form-field matching) and no advanced matching.
 
+## Limited Data Use (LDU)
+Every event is sent with Meta's Limited Data Use flag, with geolocation left to Meta (country `0`, state `0`), so Meta
+applies LDU wherever a US state privacy law calls for it (California and the other states Meta lists) and processes
+normally elsewhere. Both copies carry it:
+- Pixel: `fbq('dataProcessingOptions', ['LDU'], 0, 0)` is queued **before** `fbq('init', …)` (`loadPixel` in `lib/meta/client.ts`).
+- Conversions API: each event has `data_processing_options: ["LDU"]`, `data_processing_options_country: 0`,
+  `data_processing_options_state: 0` (`capiBody` in `lib/server/meta-capi.ts`).
+
+Constants live in `LDU` in `lib/meta/shared.ts`. `META_LDU=off` sends `[]` instead (explicitly no LDU). The privacy policy
+("Marketing cookies and Meta" → "Limited Data Use") describes this. Effect: for LDU-covered visitors Meta limits how it
+uses the events (e.g. reduced ad optimization/measurement), so reported numbers from those states may be lower.
+
 ## Event mapping
 | Spec event | Fired from (existing step) | Rule | event_id | Params |
 |---|---|---|---|---|
 | PageView (standard) | page load / route change (same pages as the cookieless counter + /create) | every view | `pv:<uuid per view>` | none |
 | GuestEditorOpened | `guest_editor_opened` when a draft opens in the editor (not the bare gallery) | once per draft | `<draft_id>:editor_opened` | entry_point, template_preselected |
-| **MenuCreationStarted** (optimization) | `guest_customization_started`'s change handler (`onChange` in guest-create) | first change where an item's (name, price) differs from the design's sample, or an added item has a name and price; template content, title/colour edits, reloads never fire; once per draft | `<draft_id>:started` | trigger, template_id, draft_ordinal, first_for_session |
-| MenuCreationCompleted | finish actions: Preview (`guest_menu_previewed`), Save, Show on TV, Share, Download (`guest_action_clicked`) | ≥ 3 customized items (same rule) at a finish action; once per draft. **Provisional** (see below) | `<draft_id>:completed` | item_count, customized_item_count, template_id, trigger_action, menu_ordinal, first_for_session, is_guest |
+| **MenuCreationStarted** (optimization) | `guest_customization_started`'s change handler (`onChange` in guest-create) | first **meaningful customization** (definition below); trigger `item_changed` / `item_added` / `text_changed` / `photo_added`; once per draft | `<draft_id>:started` | trigger, template_id, draft_ordinal, first_for_session |
+| MenuCreationCompleted | finish actions: Preview (`guest_menu_previewed`), Save, Show on TV, Share, Download (`guest_action_clicked`) | meaningful customization (same definition), then a finish action; no minimum item count; once per draft | `<draft_id>:completed` | item_count, customized_item_count, template_id, trigger_action, menu_ordinal, first_for_session, is_guest |
 | RegistrationStarted | `registration_started` (sign-up mode, guest sheet) via `registerConversionSink` | once per draft | `regstart:<draft_id>` | method, from_guest_menu, menu_completed |
 | CompleteRegistration (standard) | HeyCatch `signup_completed` (all sign-up paths: guest sheet, /login, /auth/confirm) | server verifies the access token, account < 24 h old, not internal | `reg:<sha256(user_id)>` | status=true, registration_method=email |
 
 `guest_editor_opened` itself still fires twice for gallery → editor (existing behaviour, unchanged); Meta uses the
 per-draft id so it counts once.
 
-### Completed-menu definition (provisional)
-Claude's guest editor has **no completed-menu definition and no minimum item count** in code. This build uses the spec
-proposal mapped to the shipped buttons: N = 3 customized items (`MENU_COMPLETED.minCustomizedItems` in
-`lib/meta/shared.ts`); finish actions `guest-preview`/"Preview" → `preview_full_screen`, `guest-save`/"Save my menu" →
-`save`, `guest-display`/"Show on my TV", Share, Download (all open the create-account sheet) →
-`continue_create_account`. Confirm or change before go-live.
+### Meaningful customization (Started and Completed)
+One definition for both events, in `customization()` (`lib/meta/shared.ts`), compared with the untouched document of the
+design the draft came from (`designDocument(design)`; drafts from scratch compare with an empty document). A draft is
+meaningfully customized when **any** of these holds:
+- an item has a name **and** a price, and that (name, price) pair is not one of the template's (edited price or name,
+  or an added item); whitespace and letter case are ignored;
+- the headline/title, subtitle, footer, promo band (`featureTitle`, `featureDetail`) or a section heading is set to
+  new, non-empty text that is not already one of the template's texts — so **promotional and simple boards qualify**;
+- the visitor uploaded a photo or logo (`guest:` media ids on the board, logo or an item).
+
+Never counts: the untouched template, reopening/reloading a draft, colour/font/layout/variant changes, choosing a
+bundled stock photo, clearing text, or renaming the draft.
+
+### Completed-menu definition (approved Nov 28, 2026)
+MenuCreationCompleted = meaningful customization (above) **followed by an explicit finish action**, no minimum item
+count (`MENU_COMPLETED` in `lib/meta/shared.ts`). Finish actions: `guest-preview`/"Preview" → `preview_full_screen`,
+`guest-save`/"Save my menu" → `save`, `guest-display`/"Show on my TV", Share, Download (all open the create-account
+sheet) → `continue_create_account`. Once per draft: event id `<draft_id>:completed`, the browser's sent-id record
+(`pk_meta_sent`, survives reloads) and the server once-guard (`rate_limits`), plus Meta's own 48 h dedup.
 
 ## Exactly what Meta receives
 - Browser Pixel (after Allow): Meta's script sets `_fbp` (and `_fbc` from `fbclid`); the Pixel sees the page URL
-  (incl. query) as any Pixel does; event name, the params above, eventID.
+  (incl. query) as any Pixel does; event name, the params above, eventID. Attribution: the landing page's `fbclid` is
+  kept in memory only (no storage) until the visitor chooses; if they click Allow on a later page of the same visit and
+  no `_fbc` exists, the banner sets `_fbc=fb.1.<landing ms>.<fbclid>` (90 days, first-party). Existing first-touch UTM
+  attribution (`lib/signup-attribution.ts`) is unchanged.
 - Conversions API: `event_name`, `event_time` (s), `event_id`, `action_source: "website"`, `event_source_url`
   (origin + path, **query and fragment removed**), `user_data` = `client_ip_address`, `client_user_agent` (from the
   consenting request), `fbp`/`fbc` cookies when present (`fbc` built as `fb.1.<ms>.<fbclid>` if only the link has it,
   case preserved), and for CompleteRegistration only `external_id: [sha256(user_id)]`. `custom_data` allowlist only
-  (`CUSTOM_ALLOWLIST`). `test_event_code` only when `META_TEST_EVENT_CODE` is set.
+  (`CUSTOM_ALLOWLIST`). LDU fields (above). `test_event_code` only when `META_TEST_EVENT_CODE` is set and not Production.
 - **Never**: email (plain or hashed), phone, names, business/account names, menu text, item names, prices, photos,
   screens, media, trial or payment data. The raw user id is never sent (event id and external_id use its SHA-256).
 
@@ -85,9 +116,18 @@ proposal mapped to the shipped buttons: N = 3 customized items (`MENU_COMPLETED.
 | Server-issued `page_view_id` | PageView uses a random UUID per view generated in the browser and sent to the server, so browser and CAPI copies share it. |
 | Server-side check of the draft for Started/Completed | Guest drafts live only in the browser (IndexedDB), so the rule runs in the browser; the server validates id shape, page, consent and once-guard. |
 
-## Go-live (Francisco)
-1. Approve the privacy-policy text (draft outside the repo) and publish it; it must name Meta before anything is on.
-2. Put `META_CAPI_ACCESS_TOKEN` in Vercel as a secret (Preview first) — never in chat.
-3. Confirm the completed-menu definition.
-4. Preview with `META_TEST_EVENT_CODE`, check each pair deduplicates in Events Manager → Test events.
-5. Then set the flags in Production (remove the test code). Rollback: unset both flags.
+## Testing CompleteRegistration (Preview only)
+Test inboxes use internal domains, which are excluded. `META_ALLOW_INTERNAL_TEST` lets Preview testing through
+without weakening Production: it is effective only when **all** hold — `VERCEL_ENV` is not `production`,
+`META_TEST_EVENT_CODE` is set (so every server event lands in Test events only), `META_ALLOW_INTERNAL_TEST` is
+`1`/`true`/`on` — and then only for internal-domain addresses whose local part contains `+metatest`
+(e.g. `name+metatest1@mail.grokbot.com`). Developer accounts, comp accounts and `analytics_exclusions` rows stay
+excluded; other internal addresses stay excluded, so the exclusion test still works on the same Preview.
+(`internalTestAllowed` in `lib/server/meta-capi.ts`.) Use a fresh browser profile (no `pekko_internal` marker).
+
+## Go-live
+1. Privacy text published (EN `/privacy`, ES `/privacy?lang=es`) — done Nov 28, 2026.
+2. `META_CAPI_ACCESS_TOKEN` in Vercel as a Sensitive var, Preview first (Marketing installs it) — never in chat.
+3. Preview: `META_PIXEL_ENABLED=on`, `META_CAPI_ENABLED=on`, `META_TEST_EVENT_CODE`; run the Events Manager test plan.
+4. Production: token, then flags. The test code is ignored on Production anyway. Rollback: unset both flags (or
+   set to `off`) and redeploy.
