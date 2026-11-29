@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { ENGLISH_ONLY_PUBLIC_PATHS, localizedPath, MARKETING_PATHS, siteOrigin } from "@/lib/seo";
 
-const PRIORITY: Record<string, number> = { "/": 1, "/pricing": 0.9, "/features": 0.8, "/faq": 0.7, "/support": 0.5, "/contact": 0.4, "/about": 0.5 };
+const PRIORITY: Record<string, number> = { "/": 1, "/pricing": 0.9, "/features": 0.8, "/faq": 0.7, "/support": 0.5, "/contact": 0.4, "/about": 0.5, "/changelog": 0.4 };
 
 /** Every indexable public URL, with English and Spanish alternates for the marketing pages. No invented dates. */
 export default function sitemap(): MetadataRoute.Sitemap {

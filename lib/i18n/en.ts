@@ -102,7 +102,7 @@ export const en = {
   "home.allQuestions": "All questions",
 
   // Home page (Option B). No fixed template counts in customer-facing copy.
-  "home2.heroTitle": "Beautiful digital menus on your TV <em>in minutes.</em>",
+  "home2.heroTitle": "Beautiful digital signage on your TV <em>in minutes.</em>",
   "home2.heroSub": "Pick a template, add your items, prices and food photos, and publish. <b>No design skills needed.</b>",
   "home2.cta": "Create my free menu",
   "home2.trialLine": "<b>{days}-day free trial</b> · No credit card required",
@@ -298,7 +298,7 @@ export const en = {
   "mk.cta.title": "Put your menu on screen today.",
   "mk.cta.body": "{days} days free. Every feature on up to {screens} screens. No credit card needed.",
   "mk.fx.menuTitle": "Branded menu boards",
-  "mk.fx.menuBody": "Choose from eight layouts, including two menu columns with a photo or video panel. Add your logo, colors and fonts once in Brand Kit and every new board uses them.",
+  "mk.fx.menuBody": "Choose from 46 designs, including two menu columns with a photo or video panel. Add your logo, colors and fonts once in Brand Kit and every new board uses them.",
   "mk.fx.artTitle": "Upload finished artwork",
   "mk.fx.artBody": "Designed something in Canva, ChatGPT or Photoshop? Upload the image and it plays full screen, on its own or in a playlist.",
   "mk.fx.dayparts": "Breakfast, lunch & dinner",
@@ -341,8 +341,8 @@ export const en = {
   "feature.analytics.body": "Analytics show screen uptime, what's on each screen, and recent activity in your account.",
 
   // Features page
-  "features.metaTitle": "Features: Digital Menu Boards, Playlists & Scheduling | Pekko",
-  "features.metaDescription": "Branded digital menu boards with a photo or video, Canva or PowerPoint uploads, playlists, day-part schedules and offline alerts. Runs in your smart TV's web browser, tested on LG, Samsung, Vizio and Insignia.",
+  "features.metaTitle": "Features: Menu Boards, Playlists & Scheduling | Pekko",
+  "features.metaDescription": "Branded menu boards with a photo or video, Canva or PowerPoint uploads, playlists, schedules and offline alerts. Runs in your smart TV's browser.",
   "features.title": "Digital signage features",
   "features.lede": "Pekko runs in your smart TV's web browser, tested on major brands including LG, Samsung, Vizio and Insignia, and you control it from anywhere.",
   "features.row1Title": "Manage everything from one dashboard",
@@ -362,6 +362,7 @@ export const en = {
   // Pricing page
   "pricing.metaTitle": "Pricing: Digital Signage from $19/month | Pekko",
   "pricing.metaDescription": "Starter is $19/month for 1 screen, Business $39 for up to 3, Multi-screen $59 for up to 5. Every plan starts with a 14-day free trial, no card needed.",
+  "pricing.flatNote": "One price. Not per screen. Every plan is a flat monthly price, built for up to {screens} screens.",
   "pricing.title": "Simple monthly pricing",
   "pricing.lede": "Upload, build a playlist, and publish to your screens from your phone or computer.",
   "pricing.plansLabel": "Plans",
@@ -397,7 +398,7 @@ export const en = {
 
   // Support / contact
   "support.metaTitle": "Support: Set Up Your Smart TV Screen | Pekko",
-  "support.metaDescription": "Quick fixes for pairing codes, the TV player address, offline screens, video uploads and your Pekko account.",
+  "support.metaDescription": "Quick fixes for pairing codes, the TV player address, offline screens, video uploads and managing your Pekko account.",
   "support.title": "Support",
   "support.lede": "Quick fixes for common problems.",
   "support.code.q": "The TV shows a 6-digit code and nothing else",
@@ -417,7 +418,7 @@ export const en = {
   "support.delete.q": "How do I delete my account?",
   "support.delete.a": "See <link>Delete your account</link>.",
   "contact.metaTitle": "Contact Pekko | Digital Signage Support",
-  "contact.metaDescription": "Email Pekko support about your screens, your account or your plan.",
+  "contact.metaDescription": "Email Pekko support about your screens, your account or your plan, including help with pairing, playback and billing.",
   "contact.title": "Contact",
   "contact.lede": "Most questions are answered on the <link>Support</link> page.",
   "contact.heading": "Contact us",
@@ -3174,6 +3175,12 @@ export const en = {
   "home2.founderBody": "Founder Francisco Lopez is Chief Operating Officer of Guanatos Tacos and has a degree in Software Engineering. He built Pekko to make professional digital menu boards simple and affordable for small businesses.",
   "home2.founderLink": "Read the Pekko story",
   "footer.about": "About",
+  "footer.changelog": "Changelog",
+  "changelog.metaTitle": "Pekko Changelog | Product Updates",
+  "changelog.metaDescription": "Dated Pekko product updates, including the guest menu designer, Layout Studio, presentations and billing, with dates from the public git history.",
+  "changelog.eyebrow": "Product updates",
+  "changelog.title": "Changelog",
+  "changelog.lede": "These dates are the days the changes landed in the pekkotv.com git history. We do not invent dates.",
 } as const;
 
 export type MessageKey = keyof typeof en;

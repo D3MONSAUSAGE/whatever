@@ -14,7 +14,12 @@ import { deletionSnapshot, renderWithContact } from "./helpers/deletion-markup";
 const golden = JSON.parse(readFileSync("tests/fixtures/account-deletion-en.golden.json", "utf8"));
 type P = (p: { searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
 const page = (q?: Record<string, string>) => (Page as unknown as P)({ searchParams: Promise.resolve(q ?? {}) });
-const meta = async (q?: Record<string, string>) => (await generateMetadata({ searchParams: Promise.resolve(q ?? {}) })).title;
+const meta = async (q?: Record<string, string>) => {
+  const title = (await generateMetadata({ searchParams: Promise.resolve(q ?? {}) })).title;
+  if (typeof title === "string") return title;
+  if (title && typeof title === "object" && "absolute" in title) return title.absolute ?? "";
+  return title;
+};
 const ES_RULES = /\b(tú|tu cuenta|tienes|puedes|quieres|elige|escribe|ingresa)\b|televisor|prueba gratuita|desconectad|programación|Inténtelo|Ingrese|tuvo contacto/i;
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
 const numbers = (s: string): string[] => [...(s.match(/\d+/g) ?? [])].sort();
@@ -45,7 +50,7 @@ describe("/account-deletion: Spanish courtesy translation", () => {
     expect(h.indexOf("courtesy-notice")).toBeLessThan(h.indexOf("<h1"));
     expect(h).toContain('href="/account-deletion?lang=en"');
     expect(h).toContain('lang="es"');
-    expect(await meta()).toBe("Eliminar su cuenta · Pekko");
+    expect(await meta()).toBe("Cómo eliminar su cuenta de Pekko");
   });
   it("keeps the same steps, links, 7 days, DELETE and table rows as English", async () => {
     const es = await renderWithContact(await page());

@@ -1,20 +1,24 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { languageSwitchRedirect, spanishMarketingRewrite } from "@/middleware";
-import { localizedPath, marketingBaseOf, marketingHref, marketingMetadata, MARKETING_PATHS, parseSpanishPath } from "@/lib/seo";
+import { localizedPath, marketingBaseOf, marketingHref, marketingMetadata, legalMetadata, LEGAL_META, MARKETING_PATHS, ENGLISH_ONLY_PUBLIC_PATHS, OG_IMAGE_PATH, parseSpanishPath } from "@/lib/seo";
 import { softwareApplication } from "@/components/site/structured-data";
-import { makeT, en, es } from "@/lib/i18n/index";
-import { PLANS } from "@/lib/plans";
+import { makeT, format, en, es } from "@/lib/i18n/index";
+import { PLANS, TRIAL } from "@/lib/plans";
+import { CHANGELOG, formatChangelogDate } from "@/lib/changelog";
+import { INDEXNOW_KEY } from "@/lib/indexnow";
 
 describe("SEO: Spanish marketing URLs", () => {
-  it("maps /es URLs to the six marketing pages and nothing else", () => {
+  it("maps /es URLs to the marketing pages and nothing else", () => {
     expect(parseSpanishPath("/es")).toEqual({ base: "/" });
     expect(parseSpanishPath("/es/")).toEqual({ base: "/" });
     expect(parseSpanishPath("/es/pricing")).toEqual({ base: "/pricing" });
     expect(parseSpanishPath("/es/faq/")).toEqual({ base: "/faq" });
+    expect(parseSpanishPath("/es/changelog")).toEqual({ base: "/changelog" });
     for (const p of ["/es/dashboard", "/es/terms", "/es/api/health", "/es/player", "/escape", "/pricing", "/"]) expect(parseSpanishPath(p), p).toBeNull();
     expect(localizedPath("/", "es")).toBe("/es");
     expect(localizedPath("/pricing", "es")).toBe("/es/pricing");
@@ -105,14 +109,39 @@ describe("SEO: robots, sitemap and metadata", () => {
 
   it("has meta titles and descriptions of search-friendly length in both languages", () => {
     for (const dict of [en, es]) {
-      for (const page of ["home", "features", "pricing", "faq", "support", "contact"]) {
+      for (const page of ["home", "features", "pricing", "faq", "support", "contact", "about", "changelog"]) {
         const title = dict[`${page}.metaTitle` as keyof typeof en];
-        const desc = dict[`${page}.metaDescription` as keyof typeof en];
-        expect(title.length, title).toBeLessThanOrEqual(70);
-        expect(desc.length, desc).toBeGreaterThan(50);
-        expect(desc.length, desc).toBeLessThanOrEqual(240);
+        const desc = format(dict[`${page}.metaDescription` as keyof typeof en], { days: TRIAL.days });
+        expect(title.length, title).toBeGreaterThanOrEqual(30);
+        expect(title.length, title).toBeLessThanOrEqual(60);
+        expect(desc.length, desc).toBeGreaterThanOrEqual(110);
+        expect(desc.length, desc).toBeLessThanOrEqual(160);
       }
     }
+  });
+
+  it("includes the default Open Graph image on marketing and legal metadata", () => {
+    const marketing = marketingMetadata({ path: "/features", locale: "en", title: "T", description: "D" });
+    expect(marketing.openGraph).toMatchObject({ images: [{ url: OG_IMAGE_PATH }] });
+    expect(marketing.twitter).toMatchObject({ images: [OG_IMAGE_PATH] });
+    const legal = legalMetadata({ path: "/terms", locale: "es", title: "T", description: "D" });
+    expect(legal.alternates?.canonical).toBe("/terms");
+    expect(legal.openGraph).toMatchObject({ images: [{ url: OG_IMAGE_PATH }], url: "/terms" });
+  });
+
+  it("gives legal pages unique titles and descriptions of search-friendly length", () => {
+    for (const locale of ["en", "es"] as const) {
+      for (const path of ENGLISH_ONLY_PUBLIC_PATHS) {
+        const key = path.slice(1) as keyof typeof LEGAL_META;
+        const copy = LEGAL_META[key][locale];
+        expect(copy.title.length, copy.title).toBeGreaterThanOrEqual(30);
+        expect(copy.title.length, copy.title).toBeLessThanOrEqual(60);
+        expect(copy.description.length, copy.description).toBeGreaterThanOrEqual(110);
+        expect(copy.description.length, copy.description).toBeLessThanOrEqual(160);
+      }
+    }
+    const titles = Object.values(LEGAL_META).flatMap((page) => [page.en.title, page.es.title]);
+    expect(new Set(titles).size).toBe(titles.length);
   });
 });
 
@@ -123,5 +152,59 @@ describe("SEO: structured data", () => {
     const src = readFileSync("components/site/structured-data.tsx", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(JSON.stringify(app)).not.toMatch(/aggregateRating|ratingValue|reviewCount|"review"/i);
     expect(src).not.toMatch(/aggregateRating|ratingValue|reviewCount|Review"/);
+  });
+});
+
+
+describe("SEO: changelog, llms.txt, IndexNow and layout count", () => {
+  it("lists changelog entries with real ISO dates, newest first", () => {
+    expect(CHANGELOG.length).toBeGreaterThan(0);
+    const dates = CHANGELOG.map((e) => e.date);
+    expect(dates.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))).toBe(true);
+    expect(dates).toEqual([...dates].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)));
+    expect(formatChangelogDate("2026-11-08", "en")).toBe("November 8, 2026");
+    expect(formatChangelogDate("2026-11-08", "es")).toMatch(/8/);
+  });
+
+  it("does not invent lastmod values, including for /changelog", () => {
+    const urls = sitemap();
+    expect(urls.some((u) => u.url === "https://pekkotv.com/changelog")).toBe(true);
+    expect(urls.some((u) => u.url === "https://pekkotv.com/es/changelog")).toBe(true);
+    expect(urls.every((u) => u.lastModified === undefined)).toBe(true);
+  });
+
+  it("serves a factual llms.txt and a public IndexNow key file", () => {
+    const llms = readFileSync("public/llms.txt", "utf8");
+    expect(llms).toContain("Pekko is digital signage for businesses");
+    expect(llms).toContain("https://pekkotv.com/features");
+    expect(llms).toContain("https://pekkotv.com/changelog");
+    expect(llms).toContain("$19/month");
+    expect(llms).toContain("46 designs");
+    const keyPath = join("public", `${INDEXNOW_KEY}.txt`);
+    expect(existsSync(keyPath)).toBe(true);
+    expect(readFileSync(keyPath, "utf8").trim()).toBe(INDEXNOW_KEY);
+    const ping = readFileSync("scripts/indexnow-ping.mjs", "utf8");
+    expect(ping).toContain("--live");
+    expect(ping).toContain('VERCEL_ENV');
+    const pkg = readFileSync("package.json", "utf8");
+    const nextConfig = readFileSync("next.config.ts", "utf8");
+    expect(pkg).not.toMatch(/indexnow-ping/);
+    expect(nextConfig).not.toMatch(/indexnow-ping/);
+  });
+
+  it("uses an all-business hero h1 and a flat-price line from real plan screen caps", () => {
+    expect(en["home2.heroTitle"]).toBe("Beautiful digital signage on your TV <em>in minutes.</em>");
+    expect(es["home2.heroTitle"]).toBe("Señalización digital atractiva en su TV <em>en minutos.</em>");
+    const screens = Math.max(...PLANS.map((p) => p.screens));
+    expect(screens).toBe(5);
+    expect(format(en["pricing.flatNote"], { screens })).toBe("One price. Not per screen. Every plan is a flat monthly price, built for up to 5 screens.");
+    expect(format(es["pricing.flatNote"], { screens })).toBe("Un precio. No por pantalla. Cada plan tiene un precio mensual fijo, pensado para hasta 5 pantallas.");
+  });
+
+  it("states the 46-design gallery count instead of eight layouts", () => {
+    expect(en["mk.fx.menuBody"]).toContain("46 designs");
+    expect(en["mk.fx.menuBody"]).not.toMatch(/eight layouts/i);
+    expect(es["mk.fx.menuBody"]).toContain("46 diseños");
+    expect(es["mk.fx.menuBody"]).not.toMatch(/ocho diseños/i);
   });
 });

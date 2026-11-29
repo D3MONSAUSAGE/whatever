@@ -12,7 +12,7 @@ import type { Locale } from "@/lib/i18n/locales";
 export const SITE_NAME = "Pekko";
 
 /** Marketing pages that exist in English and under /es. Order is the sitemap order. */
-export const MARKETING_PATHS = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/about"] as const;
+export const MARKETING_PATHS = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/about", "/changelog"] as const;
 export type MarketingPath = (typeof MARKETING_PATHS)[number];
 
 /** English-only public pages that are still worth indexing. */
@@ -59,10 +59,17 @@ export function marketingBaseOf(pathname: string): MarketingPath | null {
 
 const OG_LOCALE: Record<Locale, string> = { en: "en_US", es: "es_US" };
 
+/** Default share image (app/opengraph-image.png). Set explicitly so Open Graph objects do not drop it. */
+export const OG_IMAGE_PATH = "/opengraph-image.png";
+
+function ogImages(): { url: string }[] {
+  return [{ url: OG_IMAGE_PATH }];
+}
+
 /**
  * Title, description, canonical, hreflang alternates, Open Graph and Twitter tags for a marketing page.
  * Canonical is the page's own language URL; both languages and x-default (English) are listed as alternates.
- * The share image comes from app/opengraph-image.png.
+ * The share image comes from app/opengraph-image.png and is included on every marketing page.
  */
 export function marketingMetadata({ path, locale, title, description }: {
   path: MarketingPath; locale: Locale; title: string; description: string;
@@ -83,7 +90,65 @@ export function marketingMetadata({ path, locale, title, description }: {
       url,
       locale: OG_LOCALE[locale],
       alternateLocale: [OG_LOCALE[locale === "es" ? "en" : "es"]],
+      images: ogImages(),
     },
-    twitter: { card: "summary_large_image", title, description },
+    twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE_PATH] },
   };
 }
+
+/**
+ * Metadata for English-only legal pages (/terms, /privacy, /account-deletion).
+ * Spanish is a courtesy translation on the same URL (?lang / locale), so the canonical is always the clean path.
+ */
+export function legalMetadata({ path, locale, title, description }: {
+  path: (typeof ENGLISH_ONLY_PUBLIC_PATHS)[number]; locale: Locale; title: string; description: string;
+}): Metadata {
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: path },
+    openGraph: {
+      type: "website",
+      siteName: SITE_NAME,
+      title,
+      description,
+      url: path,
+      locale: OG_LOCALE[locale],
+      images: ogImages(),
+    },
+    twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE_PATH] },
+  };
+}
+
+export const LEGAL_META = {
+  terms: {
+    en: {
+      title: "Pekko Terms of Service | Digital Signage",
+      description: "Terms for using Pekko digital signage, including plans, the 14-day trial, billing, cancellation and account deletion. The English terms are official.",
+    },
+    es: {
+      title: "Términos del servicio de Pekko | Señalización",
+      description: "Términos para usar Pekko, incluidos los planes, la prueba de 14 días, la facturación, la cancelación y cómo eliminar la cuenta. El inglés es la versión oficial.",
+    },
+  },
+  privacy: {
+    en: {
+      title: "Pekko Privacy Policy | Digital Signage",
+      description: "How Pekko handles information about your account, screens and visits, including analytics and, if you allow them, marketing cookies.",
+    },
+    es: {
+      title: "Política de privacidad de Pekko | Señalización",
+      description: "Cómo Pekko trata la información de su cuenta, pantallas y visitas, incluidos los análisis y, si usted lo permite, las cookies de marketing.",
+    },
+  },
+  "account-deletion": {
+    en: {
+      title: "How to Delete Your Pekko Account",
+      description: "Steps to delete your Pekko account from Settings, what is removed, what is kept and for how long, and the 7-day window to cancel the request.",
+    },
+    es: {
+      title: "Cómo eliminar su cuenta de Pekko",
+      description: "Pasos para eliminar su cuenta de Pekko desde Ajustes, qué se borra, qué se conserva y durante cuánto tiempo, y el plazo de 7 días para cancelar la solicitud.",
+    },
+  },
+} as const;

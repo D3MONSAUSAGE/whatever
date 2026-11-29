@@ -12,7 +12,9 @@ import { createMenuHref } from "@/lib/guest-editor-flag";
  */
 export async function PeekPricingCards({ canBuy, testPrefix = "plan", track = false }: { canBuy?: boolean; testPrefix?: string; track?: boolean }) {
   const t = await getT();
+  const maxScreens = Math.max(...PLANS.map((p) => p.screens));
   const cards = (
+    <>
       <div className="pkm-plans">
         {PLANS.map((p) => {
           const featured = p.id === "business";
@@ -37,6 +39,8 @@ export async function PeekPricingCards({ canBuy, testPrefix = "plan", track = fa
           );
         })}
       </div>
+      <p className="pkm-muted" data-testid="pricing-flat" style={{ marginTop: 18, maxWidth: "40rem" }}>{t("pricing.flatNote", { screens: maxScreens })}</p>
+    </>
   );
   // The home page counts pricing CTA clicks (location "pricing"); /pricing never did, so it stays untracked.
   return track ? <TrackSignupClicks location="pricing">{cards}</TrackSignupClicks> : cards;

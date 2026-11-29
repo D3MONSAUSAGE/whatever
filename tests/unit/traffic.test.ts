@@ -13,7 +13,7 @@ const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 
 describe("traffic: what is collected", () => {
   it("tracks only the public marketing pages, in English and Spanish", () => {
-    expect([...TRACKED_PATHS].sort()).toEqual(["/", "/about", "/contact", "/es", "/es/about", "/es/contact", "/es/faq", "/es/features", "/es/pricing", "/es/support", "/faq", "/features", "/pricing", "/support"]);
+    expect([...TRACKED_PATHS].sort()).toEqual(["/", "/about", "/changelog", "/contact", "/es", "/es/about", "/es/changelog", "/es/contact", "/es/faq", "/es/features", "/es/pricing", "/es/support", "/faq", "/features", "/pricing", "/support"]);
     for (const bad of ["/dashboard", "/dashboard/account", "/developer/analytics", "/login", "/signup", "/reset-password", "/auth/confirm",
       "/player", "/tv", "/pair", "/api/health", "/terms", "/privacy", "/es/dashboard", "/pricing?x=1", "/pricing/", "", null, 42]) {
       expect(isTrackedPath(bad), String(bad)).toBe(false);

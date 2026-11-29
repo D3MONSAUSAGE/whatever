@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
 import { PrivacyEs } from "@/components/legal/privacy-es";
 import { showSpanishLegal, type LegalParams } from "@/lib/legal-locale";
+import { LEGAL_META, legalMetadata } from "@/lib/seo";
 import { LEGAL_ADDRESS, LEGAL_OPERATOR, LEGAL_OWNERSHIP, LEGAL_PRIVACY_UPDATED, SUPPORT_EMAIL } from "@/lib/legal";
 
 export async function generateMetadata({ searchParams }: { searchParams: LegalParams }): Promise<Metadata> {
-  return { title: (await showSpanishLegal(searchParams)) ? "Política de privacidad · Pekko" : "Privacy Policy · Pekko" };
+  const locale = (await showSpanishLegal(searchParams)) ? "es" : "en";
+  const copy = LEGAL_META.privacy[locale];
+  return legalMetadata({ path: "/privacy", locale, title: copy.title, description: copy.description });
 }
 
 export default async function Privacy({ searchParams }: { searchParams: LegalParams }) {

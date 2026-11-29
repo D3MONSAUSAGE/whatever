@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
 import { TermsEs } from "@/components/legal/terms-es";
 import { showSpanishLegal, type LegalParams } from "@/lib/legal-locale";
+import { LEGAL_META, legalMetadata } from "@/lib/seo";
 import { LEGAL_ADDRESS, LEGAL_OPERATOR, LEGAL_OWNERSHIP, LEGAL_UPDATED, REFUND_POLICY, SUPPORT_EMAIL } from "@/lib/legal";
 import { PLANS, TRIAL } from "@/lib/plans";
 import { PAYMENT_GRACE_DAYS, PLAYBACK_GRACE_DAYS, TRANSITION_DAYS, TRIAL_DAYS } from "@/lib/server/entitlements";
 
 export async function generateMetadata({ searchParams }: { searchParams: LegalParams }): Promise<Metadata> {
-  return { title: (await showSpanishLegal(searchParams)) ? "Términos del servicio · Pekko" : "Terms of Service · Pekko" };
+  const locale = (await showSpanishLegal(searchParams)) ? "es" : "en";
+  const copy = LEGAL_META.terms[locale];
+  return legalMetadata({ path: "/terms", locale, title: copy.title, description: copy.description });
 }
 
 export default async function Terms({ searchParams }: { searchParams: LegalParams }) {
