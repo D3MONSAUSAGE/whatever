@@ -36,8 +36,9 @@ describe("About page and founder note (HeyCatch quick win #2)", () => {
     expect(all + allEs).not.toMatch(/testimonial|review|customers? (trust|use)|\d+\+? (restaurants|businesses|customers)|award/i);
   });
 
-  it("uses no pronouns for the founder in English (none were given)", () => {
-    for (const k of keys) expect((en as Record<string, string>)[k], k).not.toMatch(/\b(he|him|his|she|her)\b/i);
+  it("uses the founder's pronouns (he, confirmed Nov 29 2026)", () => {
+    for (const k of keys) expect((en as Record<string, string>)[k], k).not.toMatch(/\b(she|her|hers)\b/i);
+    expect(en["about.founderIntro"]).toMatch(/\bHe has worked\b/);
   });
 
   it("ships the founder photo in the sizes the pages use", () => {

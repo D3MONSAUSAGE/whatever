@@ -3161,7 +3161,7 @@ export const en = {
   "about.lede": "Pekko helps small businesses show professional menu boards on the TV they already have, without expensive signage or extra hardware.",
   "about.founderEyebrow": "Meet the founder",
   "about.founderRole": "Founder of Pekko · Chief Operating Officer, Guanatos Tacos",
-  "about.founderIntro": "Francisco Lopez founded Pekko. Francisco has worked at Guanatos Tacos since 2021, serves as its Chief Operating Officer and holds a degree in Software Engineering.",
+  "about.founderIntro": "Francisco Lopez founded Pekko. He has worked at Guanatos Tacos since 2021, where he serves as Chief Operating Officer, and holds a degree in Software Engineering.",
   "about.founderStory": "Overseeing restaurant operations, I saw how unnecessarily complicated and expensive digital signage can be for small businesses. I created Pekko to make professional digital menu boards accessible, affordable and easy to manage, without buying additional hardware.",
   "about.founderGoal": "My goal is to combine my operational experience and software engineering background to build practical technology that solves everyday business problems.",
   "about.photoAlt": "Francisco Lopez, founder of Pekko, outside Guanatos Tacos",
@@ -3171,7 +3171,7 @@ export const en = {
   "about.what3": "Simple monthly plans, with every feature on every plan.",
   "home2.founderEyebrow": "Who’s behind Pekko",
   "home2.founderTitle": "Built with real restaurant operations experience",
-  "home2.founderBody": "Founder Francisco Lopez is Chief Operating Officer of Guanatos Tacos and has a degree in Software Engineering. Pekko was built to make professional digital menu boards simple and affordable for small businesses.",
+  "home2.founderBody": "Founder Francisco Lopez is Chief Operating Officer of Guanatos Tacos and has a degree in Software Engineering. He built Pekko to make professional digital menu boards simple and affordable for small businesses.",
   "home2.founderLink": "Read the Pekko story",
   "footer.about": "About",
 } as const;
