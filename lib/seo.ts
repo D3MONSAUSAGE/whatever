@@ -12,7 +12,7 @@ import type { Locale } from "@/lib/i18n/locales";
 export const SITE_NAME = "Pekko";
 
 /** Marketing pages that exist in English and under /es. Order is the sitemap order. */
-export const MARKETING_PATHS = ["/", "/features", "/pricing", "/faq", "/support", "/contact"] as const;
+export const MARKETING_PATHS = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/about"] as const;
 export type MarketingPath = (typeof MARKETING_PATHS)[number];
 
 /** English-only public pages that are still worth indexing. */

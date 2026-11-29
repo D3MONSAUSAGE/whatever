@@ -4,6 +4,7 @@ import { rich } from "@/components/i18n/rich";
 import { GuestDemoLink, LiveDemo, StickyCta, TrialLink } from "@/components/site/marketing/home-b-client";
 import { PeekHeroBoards } from "@/components/site/peek/client";
 import { Arrow, PeekFace } from "@/components/site/peek/shell";
+import { PeekFounderNote } from "@/components/site/peek/about";
 import { createMenuHref, guestEditorEnabled } from "@/lib/guest-editor-flag";
 import { Icon, PeekFinal, PeekPricingCards } from "@/components/site/peek/sections";
 import { LEGAL_COPYRIGHT, SUPPORT_EMAIL } from "@/lib/legal";
@@ -171,6 +172,9 @@ export function HomePeek({ t, locale, href }: { t: T; locale: Locale; href: (pat
           <a className="pkm-btn-line pkm-btn-sm" href={`mailto:${SUPPORT_EMAIL}`} aria-label={`${t("home2.whoEmail")}: ${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
         </div>
       </section>
+
+      {/* Founder note (who is behind Pekko), linking to /about */}
+      <PeekFounderNote />
 
       {/* 7 · Final CTA */}
       <PeekFinal title={t("home2.finalTitle")} body={t("home2.finalBody")} track home />

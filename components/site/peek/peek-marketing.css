@@ -356,3 +356,29 @@
 .pkm .pkm-hw b { font-weight: 800; }
 .pkm .pkm-hw svg { flex: none; width: 22px; height: 22px; color: #4F2FCB; }
 @media (min-width: 900px) { .pkm .pkm-hw { margin-left: 0; } }
+
+/* Founder (HeyCatch quick win #2): home note and /about. */
+.pkm .pkm-founder-note { padding: 18px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+.pkm .pkm-founder-face { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 3px solid var(--m-yellow); flex: none; }
+.pkm .pkm-founder-title { font-size: 22px; line-height: 1.15; font-weight: 900; margin-top: 4px; }
+.pkm .pkm-founder-body { color: var(--m-muted); font-size: 16px; margin-top: 8px; max-width: 680px; }
+.pkm .pkm-founder-sign { font-size: 14px; margin: 10px 0 8px; color: var(--m-muted); }
+.pkm .pkm-founder-sign b { color: var(--m-text); }
+@media (min-width: 900px) { .pkm .pkm-founder-note { flex-direction: row; align-items: center; padding: 26px; gap: 24px; } .pkm .pkm-founder-face { width: 132px; height: 132px; } .pkm .pkm-founder-title { font-size: 28px; } }
+
+.pkm .pkm-about-founder { display: grid; gap: 22px; }
+.pkm .pkm-about-photo { margin: 0; max-width: 360px; }
+.pkm .pkm-about-photo img { width: 100%; height: auto; border-radius: 22px; border: 1.5px solid var(--m-line); box-shadow: 0 4px 0 var(--m-line); display: block; }
+.pkm .pkm-about-role { font-weight: 700; color: var(--m-primary); margin-top: 6px; }
+.pkm .pkm-about-p { margin-top: 14px; font-size: 17px; max-width: 640px; }
+.pkm .pkm-about-quote { margin: 18px 0 0; padding: 18px 20px; background: var(--m-surface2); border-radius: 18px; border-left: 5px solid var(--m-yellow); max-width: 640px; }
+.pkm .pkm-about-quote p { font-size: 17px; line-height: 1.5; }
+.pkm .pkm-about-quote p + p { margin-top: 10px; }
+.pkm .pkm-about-quote footer { margin-top: 10px; font-weight: 800; }
+.pkm .pkm-about-what { list-style: none; padding: 0; margin-top: 16px; display: grid; gap: 12px; }
+.pkm .pkm-about-what li { display: flex; gap: 12px; align-items: center; padding: 16px; font-weight: 600; }
+.pkm .pkm-about-what svg { width: 26px; height: 26px; flex: none; color: var(--m-primary); }
+@media (min-width: 900px) {
+  .pkm .pkm-about-founder { grid-template-columns: 360px 1fr; gap: 44px; align-items: start; }
+  .pkm .pkm-about-what { grid-template-columns: repeat(3, 1fr); }
+}
