@@ -178,7 +178,7 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
           {children}
         </main>
       </div>
-      {studio ? null : <PhoneTabs path={path} developer={developer} onSignOut={signOut} peek={peek} />}
+      {studio ? null : <PhoneTabs path={path} developer={developer} onSignOut={signOut} peek={peek} preview={preview} />}
     </div>
     </NotificationsProvider>
     </UploadsProvider>
@@ -187,8 +187,8 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
   );
 }
 
-/** Screenshot harness only: a fixed "5 of 8" setup state for the Peek sidebar card. */
-const PREVIEW_SETUP = { show: true, finished: false, completed: 5, total: 8 };
+/** Screenshot harness only: a fixed "3 of 5" setup state for the Peek sidebar card. */
+const PREVIEW_SETUP = { show: true, finished: false, requiredCompleted: 3, requiredTotal: 5 };
 
 /* ---------------- Account menu ---------------- */
 
@@ -257,7 +257,7 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
 
 /* ---------------- Phone tabs and More sheet ---------------- */
 
-function PhoneTabs({ path, developer, onSignOut, peek = false }: { path: string; developer: boolean; onSignOut: () => void | Promise<void>; peek?: boolean }) {
+function PhoneTabs({ path, developer, onSignOut, peek = false, preview = false }: { path: string; developer: boolean; onSignOut: () => void | Promise<void>; peek?: boolean; preview?: boolean }) {
   const t = useT();
   const requestLeave = useStudioRequestLeave();
   const [more, setMore] = useState(false);
@@ -309,6 +309,8 @@ function PhoneTabs({ path, developer, onSignOut, peek = false }: { path: string;
             }
           }}>
             <h2 id={titleId} className="ps-sheet-title">{t("shell.moreTitle")}</h2>
+            {/* PAN-35 follow-up: the sidebar's "Continue setup" card for phones (same state, visibility rule and link). */}
+            {peek ? <SetupProgressCard variant="sheet" fixture={preview ? PREVIEW_SETUP : undefined} onNavigate={() => setMore(false)} /> : null}
             {sheetLink("/dashboard", "dash.nav.overview", IconHome)}
             {sheetLink("/dashboard/playlists", "dash.nav.playlists", IconList)}
             {sheetLink("/dashboard/notifications", "dash.nav.notifications", IconBell)}

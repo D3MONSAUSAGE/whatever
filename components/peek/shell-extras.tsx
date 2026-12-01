@@ -12,20 +12,32 @@ export function setupCardVisible(state: Pick<OnboardingV2State, "show" | "finish
   return Boolean(state && state.show && !state.finished);
 }
 
-/** "Setup: N of 8 done" + progress + "Continue setup" (links to the existing Overview checklist). */
-export function SetupProgressCard({ fixture }: { fixture?: Pick<OnboardingV2State, "show" | "finished" | "completed" | "total"> | null }) {
+/** Counts the sidebar card and the phone More entry show: the guide's required steps (PAN-35 follow-up), so every place
+ *  says the same "N of 5" as the Overview checklist. Optional steps stay listed (and labelled Optional) in the guide only. */
+export function setupCardCounts(state: Pick<OnboardingV2State, "requiredCompleted" | "requiredTotal">): { done: number; total: number; pct: number } {
+  const total = state.requiredTotal;
+  const done = Math.min(state.requiredCompleted, total);
+  return { done, total, pct: total ? Math.round((done / total) * 100) : 0 };
+}
+
+type SetupCardState = Pick<OnboardingV2State, "show" | "finished" | "requiredCompleted" | "requiredTotal">;
+
+/** "Setup: N of 5 done" + progress + "Continue setup" (links to the existing Overview checklist).
+ *  variant "sheet" is the same entry inside the phone More sheet; onNavigate closes the sheet. */
+export function SetupProgressCard({ fixture, variant = "side", onNavigate }: { fixture?: SetupCardState | null; variant?: "side" | "sheet"; onNavigate?: () => void }) {
   const t = useT();
   const live = useApi<OnboardingV2State>(fixture === undefined ? "/api/onboarding?v=2" : null);
   const state = fixture === undefined ? live.data : fixture;
   if (!state || !setupCardVisible(state)) return null;
-  const pct = state.total ? Math.round((state.completed / state.total) * 100) : 0;
+  const { done, total, pct } = setupCardCounts(state);
+  const label = t("peek.shell.setupProgress", { done, total });
   return (
-    <div className="pk-setup-card" data-testid="peek-setup-card">
-      <div className="pk-setup-title">{t("peek.shell.setupProgress", { done: state.completed, total: state.total })}</div>
-      <div className="pk-progress" role="progressbar" aria-valuemin={0} aria-valuemax={state.total} aria-valuenow={state.completed} aria-label={t("peek.shell.setupProgress", { done: state.completed, total: state.total })}>
+    <div className={variant === "sheet" ? "pk-setup-card pk-setup-card-sheet" : "pk-setup-card"} data-testid={variant === "sheet" ? "peek-setup-card-mobile" : "peek-setup-card"}>
+      <div className="pk-setup-title">{label}</div>
+      <div className="pk-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
         <span style={{ width: `${pct}%` }} />
       </div>
-      <StudioGuardedLink href="/dashboard">{t("peek.shell.continueSetup")}</StudioGuardedLink>
+      <StudioGuardedLink href="/dashboard" onClick={onNavigate}>{t("peek.shell.continueSetup")}</StudioGuardedLink>
     </div>
   );
 }
