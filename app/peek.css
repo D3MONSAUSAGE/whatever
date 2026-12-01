@@ -705,6 +705,11 @@ body:has(.pk-scrim) .pk-fab, body:has(.pk-sheet-scrim) .pk-fab, body:has(.ps-she
   .peek .ov-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 24px; align-items: start; }
   .peek .ov-body > * { grid-column: 1; }
   .peek .ov-body > [data-testid="setup-tracker"], .peek .ov-body > [data-testid="setup-resume"], .peek .ov-body > [data-testid="first-success"] { grid-column: 2; grid-row: 1 / span 6; position: sticky; top: 88px; }
+  /* PAN-35: the expanded setup guide (title, description and actions per step) does not fit a 340px column, so while it
+     shows, Overview is one column and the guide spans the content area below the counts. The small "Resume setup" card
+     keeps the right column. Order, steps and links are unchanged. */
+  .peek .ov-body:has(> [data-testid="setup-tracker"]) { display: block; }
+  .peek .ov-body > [data-testid="setup-tracker"], .peek .ov-body:has(> [data-testid="setup-tracker"]) > [data-testid="first-success"] { position: static; }
 }
 .peek [data-testid="setup-tracker"] h2, .peek [data-testid="needs-attention"] h2 { font-family: var(--pk-font-display); font-weight: 800; }
 .peek [data-testid="setup-tracker"] [role="progressbar"] { background: var(--pk-skeleton); }

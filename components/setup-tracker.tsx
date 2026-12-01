@@ -123,9 +123,9 @@ export function SetupTracker({ fixture, origin }: { fixture?: OnboardingV2State;
         <div className="mt-3 h-2 rounded-full bg-paper overflow-hidden" role="progressbar" aria-label={t("setup.progress")} aria-valuemin={0} aria-valuemax={state.requiredTotal} aria-valuenow={state.requiredCompleted}>
           <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${pct}%` }} />
         </div>
-        <ol className="grid gap-2 mt-4">{required.map((step, i) => row(step, i + 1))}</ol>
+        <ol className="grid grid-cols-1 gap-2 mt-4">{required.map((step, i) => row(step, i + 1))}</ol>
         <h3 className="text-sm font-semibold text-muted mt-5 mb-2">{t("setup.v2.optionalHeading")}</h3>
-        <ul className="grid gap-2">{optional.map((step) => row(step, null))}</ul>
+        <ul className="grid grid-cols-1 gap-2">{optional.map((step) => row(step, null))}</ul>
       </section>
     </>
   );
@@ -138,36 +138,42 @@ function StepRow({ step, index, current, origin, locked, href, onFollow }: {
   const k = (part: string) => `setup.v2.${step.id}.${part}` as MessageKey;
   const Tag = index === null ? "div" : "span";
   return (
-    <li data-step={step.id} data-done={step.done ? "1" : "0"} className={`rounded-xl border p-3 flex flex-col gap-3 sm:flex-row sm:items-start ${current ? "border-primary bg-paper" : "border-line"}`}>
+    <li data-step={step.id} data-done={step.done ? "1" : "0"} className={`setup-step min-w-0 rounded-xl border p-3 flex items-start gap-3 ${current ? "border-primary bg-paper" : "border-line"}`}>
       <Tag className={`size-8 shrink-0 rounded-full grid place-items-center text-sm font-semibold ${step.done ? "bg-live-strong text-white" : current ? "bg-primary text-white" : "bg-paper text-muted border border-line"}`} aria-hidden="true">
         {step.done ? "✓" : index ?? "·"}
       </Tag>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-semibold">{t(k("title"))}</h3>
-          {step.optional ? <span className="badge">{t("setup.v2.optional")}</span> : null}
-          {step.done ? <span className="badge badge-live">{t("setup.done")}</span> : current ? <span className="badge">{t("setup.next")}</span> : null}
-        </div>
-        <p className="text-sm text-muted mt-1">
-          {step.id === "show_on_tv" && step.done
-            ? step.confirmed ? t("setup.playing.confirmed") : t("setup.playing.waiting")
-            : locked && !step.done ? t("setup.v2.needsMenu") : t(k("body"))}
-        </p>
-        {step.id === "screen" && !step.done && origin ? (
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-testid="tracker-player-url">
-            <span className="text-muted">{t("setup.tvAddress")}</span>
-            <code className="rounded-lg border border-line bg-paper px-2 py-1 text-base font-semibold text-ink break-all">{origin}/pair</code>
-            <span className="text-muted">{t("setup.samePlayer", { host: origin.replace(/^https?:\/\//, "") })}</span>
-            <button type="button" className="btn btn-quiet" onClick={() => navigator.clipboard?.writeText(`${origin}/pair`).catch(() => {})}>{t("setup.copy")}</button>
+      {/* PAN-35: text and actions share one wrapping row. The text keeps a readable width (about 20rem) and the
+          actions drop below it whenever they would squeeze it, whatever column the guide sits in. */}
+      <div className="setup-step-main min-w-0 flex-1 flex flex-wrap items-start gap-x-4 gap-y-3">
+        <div className="setup-step-text min-w-0 grow basis-80">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold">{t(k("title"))}</h3>
+            {step.optional ? <span className="badge">{t("setup.v2.optional")}</span> : null}
+            {step.done ? <span className="badge badge-live">{t("setup.done")}</span> : current ? <span className="badge">{t("setup.next")}</span> : null}
+          </div>
+          <p className="text-sm text-muted mt-1">
+            {step.id === "show_on_tv" && step.done
+              ? step.confirmed ? t("setup.playing.confirmed") : t("setup.playing.waiting")
+              : locked && !step.done ? t("setup.v2.needsMenu") : t(k("body"))}
           </p>
+          {step.id === "screen" && !step.done && origin ? (
+            <div className="mt-2 grid gap-1.5 text-sm" data-testid="tracker-player-url">
+              <span className="text-muted">{t("setup.tvAddress")}</span>
+              <span className="flex flex-wrap items-center gap-2">
+                <code className="setup-pair-url max-w-full overflow-x-auto whitespace-nowrap rounded-lg border border-line bg-paper px-2 py-1 text-sm sm:text-base font-semibold text-ink">{origin}/pair</code>
+                <button type="button" className="btn btn-quiet shrink-0" onClick={() => navigator.clipboard?.writeText(`${origin}/pair`).catch(() => {})}>{t("setup.copy")}</button>
+              </span>
+              <span className="text-muted">{t("setup.samePlayer", { host: origin.replace(/^https?:\/\//, "") })}</span>
+            </div>
+          ) : null}
+        </div>
+        {!step.done && !locked ? (
+          <div className="setup-step-actions flex max-w-full flex-wrap gap-2">
+            <Link href={href} className={`btn ${current || step.id === "first_menu" ? "btn-primary" : "btn-quiet"} max-w-full whitespace-normal text-center`} onClick={onFollow}>{t(k("action"))}</Link>
+            {step.id === "first_menu" ? <Link href={UPLOAD} className="btn btn-quiet max-w-full whitespace-normal text-center">{t("setup.v2.first_menu.altAction")}</Link> : null}
+          </div>
         ) : null}
       </div>
-      {!step.done && !locked ? (
-        <div className="flex flex-wrap gap-2 sm:shrink-0">
-          <Link href={href} className={`btn ${current ? "btn-primary" : "btn-quiet"}`} onClick={onFollow}>{t(k("action"))}</Link>
-          {step.id === "first_menu" ? <Link href={UPLOAD} className="btn btn-quiet">{t("setup.v2.first_menu.altAction")}</Link> : null}
-        </div>
-      ) : null}
     </li>
   );
 }
