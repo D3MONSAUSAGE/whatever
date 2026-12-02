@@ -17,10 +17,11 @@ import { PeekScreenPill } from "@/components/peek/screen-pill";
 import { useT } from "@/lib/i18n/client";
 import { EmptyState, Fab, OverflowMenu, Peek, PeekBanner, PeekLinkButton, SegmentedFilter, SkeletonRegion, Skeleton, StatusPill } from "@/components/peek/ui";
 
-export function PeekMyScreens({ displays, groups, billing }: {
+export function PeekMyScreens({ displays, groups, billing, onRemove }: {
   displays: { data: DisplayItem[] | null | undefined; error: string | null };
   groups: ScreenGroupItem[];
   billing?: ReactNode;
+  onRemove?: (display: DisplayItem) => void;
 }) {
   const t = useT();
   const list = displays.data ?? [];
@@ -92,7 +93,7 @@ export function PeekMyScreens({ displays, groups, billing }: {
         <div role="status" data-testid="screen-filter-empty"><EmptyState title={t("screens.noMatch")} /></div>
       ) : (
         <ul className="pk-screen-grid" data-testid="screen-cards">
-          {shown.map((display) => <ScreenCard key={display.id} display={display} />)}
+          {shown.map((display) => <ScreenCard key={display.id} display={display} onRemove={onRemove} />)}
         </ul>
       )}
       {groups.length ? (
@@ -119,7 +120,7 @@ function PlusGlyph() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
 }
 
-function ScreenCard({ display }: { display: DisplayItem }) {
+function ScreenCard({ display, onRemove }: { display: DisplayItem; onRemove?: (display: DisplayItem) => void }) {
   const t = useT();
   const status = peekScreenStatus(display);
   const preview = assignedContentPreview(display, t);
@@ -146,10 +147,11 @@ function ScreenCard({ display }: { display: DisplayItem }) {
         </div>
         <div className="pk-screen-actions" data-testid="screen-card-actions">
           <PeekLinkButton href={`${href}?panel=change`} variant="tint" className="flex-1">{t("sa.change")}</PeekLinkButton>
-          <OverflowMenu label={t("screens.moreFor", { name: display.name })} items={[
+          <OverflowMenu label={t("screens.moreFor", { name: display.name })} testId="screen-card-menu" items={[
             { id: "schedule", href: `${href}?panel=schedule`, label: t("sa.schedule"), icon: <IconCalendar /> },
             { id: "playlist", href: `${href}?panel=playlist`, label: t("sa.playlist"), icon: <IconList /> },
             { id: "open", href, label: t("screens.openScreen"), icon: <IconTv /> },
+            ...(onRemove ? [{ id: "remove", label: t("screens.remove"), danger: true as const, onSelect: () => onRemove(display) }] : []),
           ]} />
         </div>
       </article>

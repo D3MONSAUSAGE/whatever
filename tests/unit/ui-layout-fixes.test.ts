@@ -27,8 +27,10 @@ describe("My Screens: no nested scroll box, menus not clipped", () => {
     expect(menuOpensUp({ bottom: 960, height: 140 }, { top: 800 }, 900)).toBe(true); // runs off the bottom, room above
     expect(menuOpensUp({ bottom: 960, height: 140 }, { top: 120 }, 900)).toBe(false); // no room above either
     expect(readFileSync("app/globals.css", "utf8")).toContain(".ps-menu.is-up { top: auto; bottom: calc(100% + 8px); }");
+    expect(readFileSync("app/globals.css", "utf8")).toContain(".ps-menu.is-fixed");
     // Focusing the first item must not scroll the page before the menu has been placed.
     expect(readFileSync("components/menu.tsx", "utf8")).toContain("focus({ preventScroll: true })");
+    expect(readFileSync("components/menu.tsx", "utf8")).toContain("createPortal(");
   });
 });
 

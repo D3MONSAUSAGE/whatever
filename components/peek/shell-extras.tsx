@@ -31,14 +31,40 @@ export function SetupProgressCard({ fixture, variant = "side", onNavigate }: { f
   if (!state || !setupCardVisible(state)) return null;
   const { done, total, pct } = setupCardCounts(state);
   const label = t("peek.shell.setupProgress", { done, total });
-  return (
-    <div className={variant === "sheet" ? "pk-setup-card pk-setup-card-sheet" : "pk-setup-card"} data-testid={variant === "sheet" ? "peek-setup-card-mobile" : "peek-setup-card"}>
-      <div className="pk-setup-title">{label}</div>
-      <div className="pk-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
-        <span style={{ width: `${pct}%` }} />
+  const continueLabel = t("peek.shell.continueSetup");
+  const aria = `${continueLabel}. ${label}`;
+  if (variant === "sheet") {
+    return (
+      <div className="pk-setup-card pk-setup-card-sheet" data-testid="peek-setup-card-mobile">
+        <div className="pk-setup-title">{label}</div>
+        <div className="pk-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <StudioGuardedLink href="/dashboard" onClick={onNavigate}>{continueLabel}</StudioGuardedLink>
       </div>
-      <StudioGuardedLink href="/dashboard" onClick={onNavigate}>{t("peek.shell.continueSetup")}</StudioGuardedLink>
-    </div>
+    );
+  }
+  // Side card on the wide sidebar, plus a compact progress icon in the 768–1279 icon rail (PAN-36).
+  const ring = (
+    <svg className="pk-setup-rail-ring" viewBox="0 0 36 36" aria-hidden="true">
+      <circle className="is-track" cx="18" cy="18" r="14" fill="none" strokeWidth="3" />
+      <circle className="is-value" cx="18" cy="18" r="14" fill="none" strokeWidth="3" strokeLinecap="round"
+        strokeDasharray={`${Math.round((pct / 100) * 88)} 88`} transform="rotate(-90 18 18)" />
+    </svg>
+  );
+  return (
+    <>
+      <div className="pk-setup-card" data-testid="peek-setup-card">
+        <div className="pk-setup-title">{label}</div>
+        <div className="pk-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={label}>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <StudioGuardedLink href="/dashboard">{continueLabel}</StudioGuardedLink>
+      </div>
+      <StudioGuardedLink href="/dashboard" className="pk-setup-rail" data-testid="peek-setup-card-rail" aria-label={aria} title={aria}>
+        {ring}
+      </StudioGuardedLink>
+    </>
   );
 }
 

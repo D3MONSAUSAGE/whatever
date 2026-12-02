@@ -1,7 +1,7 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { clearDeveloperAccess, useDeveloperAccess } from "@/lib/dev-access";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { getSupabase } from "@/lib/supabase-browser";
 import { ToastProvider } from "@/components/toast";
 import { AccountLocaleSync } from "@/components/i18n/account-locale-sync";
@@ -25,6 +25,7 @@ import type { MessageKey } from "@/lib/i18n/index";
 import { peekExcludedPath, usePeekBodyClass, usePeekWeb } from "@/lib/peek-flag";
 import { Peek } from "@/components/peek/ui";
 import { OfflineBanner, SetupProgressCard } from "@/components/peek/shell-extras";
+import { FixedMenu } from "@/components/menu";
 
 /**
  * Signed-in app shell (redesign phase 1): navy sidebar (icon rail on tablets and in the menu-board editor),
@@ -192,15 +193,19 @@ const PREVIEW_SETUP = { show: true, finished: false, requiredCompleted: 3, requi
 
 /* ---------------- Account menu ---------------- */
 
-function useMenuKeys(open: boolean, close: (refocus?: boolean) => void) {
+function useMenuKeys(open: boolean, close: (refocus?: boolean) => void, button?: RefObject<HTMLElement | null>) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
-    const onDoc = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement?.contains(e.target as Node)) close(false); };
+    ref.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus({ preventScroll: true });
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || button?.current?.contains(t)) return;
+      close(false);
+    };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [open, close]);
+  }, [open, close, button]);
   const onKeyDown = (e: React.KeyboardEvent) => {
     const items = Array.from(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? []);
     const i = items.indexOf(document.activeElement as HTMLElement);
@@ -222,7 +227,7 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
   const button = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const close = useCallback((refocus = true) => { setOpen(false); if (refocus) button.current?.focus(); }, []);
-  const keys = useMenuKeys(open, close);
+  const keys = useMenuKeys(open, close, button);
   const initial = (email ?? "P").trim().charAt(0).toUpperCase() || "P";
   const switchTo = (next: Locale) => { setLocale(next); router.refresh(); close(); };
   const item = (href: string, label: string, icon: React.ReactNode) => (
@@ -233,24 +238,22 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
       <button ref={button} type="button" className="ps-avatar" aria-label={t("shell.accountMenu")} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} data-testid="account-menu" onClick={() => (open ? close() : setOpen(true))}>
         {initial}
       </button>
-      {open ? (
-        <div id={menuId} ref={keys.ref} role="menu" aria-label={t("shell.accountMenu")} className="ps-menu" onKeyDown={keys.onKeyDown}>
-          {email ? <p className="ps-menu-head" role="presentation">{email}</p> : null}
-          {item("/dashboard/account", t("dash.nav.account"), <IconGear />)}
-          {item("/dashboard/account/brand-kit", t("dash.nav.brandKit"), <IconBrush />)}
-          {item("/dashboard/billing", t("shell.billing"), <IconCard />)}
-          {item("/dashboard/notifications", t("dash.nav.notifications"), <IconBell />)}
-          <div className="ps-menu-sep" role="separator" />
-          <p className="ps-menu-label" role="presentation"><IconGlobe />{t("lang.label")}</p>
-          <button type="button" role="menuitemradio" aria-checked={locale === "en"} tabIndex={-1} lang="en" className="ps-menu-item ps-menu-radio" onClick={() => switchTo("en")}>English</button>
-          <button type="button" role="menuitemradio" aria-checked={locale === "es"} tabIndex={-1} lang="es" className="ps-menu-item ps-menu-radio" onClick={() => switchTo("es")}>Español</button>
-          <div className="ps-menu-sep" role="separator" />
-          {item("/support", t("shell.help"), <IconHelp />)}
-          <button type="button" role="menuitem" tabIndex={-1} className="ps-menu-item" data-testid="sign-out" onClick={() => { setOpen(false); requestLeave(() => void onSignOut()); }}>
-            <IconSignOut />{t("dash.signOut")}
-          </button>
-        </div>
-      ) : null}
+      <FixedMenu open={open} id={menuId} label={t("shell.accountMenu")} className="ps-menu" buttonRef={button} menuRef={keys.ref} onKeyDown={keys.onKeyDown}>
+        {email ? <p className="ps-menu-head" role="presentation">{email}</p> : null}
+        {item("/dashboard/account", t("dash.nav.account"), <IconGear />)}
+        {item("/dashboard/account/brand-kit", t("dash.nav.brandKit"), <IconBrush />)}
+        {item("/dashboard/billing", t("shell.billing"), <IconCard />)}
+        {item("/dashboard/notifications", t("dash.nav.notifications"), <IconBell />)}
+        <div className="ps-menu-sep" role="separator" />
+        <p className="ps-menu-label" role="presentation"><IconGlobe />{t("lang.label")}</p>
+        <button type="button" role="menuitemradio" aria-checked={locale === "en"} tabIndex={-1} lang="en" className="ps-menu-item ps-menu-radio" onClick={() => switchTo("en")}>English</button>
+        <button type="button" role="menuitemradio" aria-checked={locale === "es"} tabIndex={-1} lang="es" className="ps-menu-item ps-menu-radio" onClick={() => switchTo("es")}>Español</button>
+        <div className="ps-menu-sep" role="separator" />
+        {item("/support", t("shell.help"), <IconHelp />)}
+        <button type="button" role="menuitem" tabIndex={-1} className="ps-menu-item" data-testid="sign-out" onClick={() => { setOpen(false); requestLeave(() => void onSignOut()); }}>
+          <IconSignOut />{t("dash.signOut")}
+        </button>
+      </FixedMenu>
     </div>
   );
 }
