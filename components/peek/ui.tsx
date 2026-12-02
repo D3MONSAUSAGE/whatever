@@ -6,8 +6,9 @@
  */
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { IconMore, IconPlus, IconWarn, IconInfo, IconCheck } from "@/components/icons";
+import { FixedMenu } from "@/components/menu";
 
 type Mood = "open" | "happy" | "asleep";
 
@@ -195,7 +196,7 @@ function usePhone(): boolean {
 }
 
 /** ⋯ menu: a dropdown (role="menu") on desktop, a bottom sheet on phones. Destructive items go last. */
-export function OverflowMenu({ label, items, sheetTitle }: { label: string; items: OverflowItem[]; sheetTitle?: string }) {
+export function OverflowMenu({ label, items, sheetTitle, testId }: { label: string; items: OverflowItem[]; sheetTitle?: string; testId?: string }) {
   const [open, setOpen] = useState(false);
   const phone = usePhone();
   const button = useRef<HTMLButtonElement>(null);
@@ -205,8 +206,12 @@ export function OverflowMenu({ label, items, sheetTitle }: { label: string; item
   const close = useCallback((refocus = true) => { setOpen(false); if (refocus) button.current?.focus(); }, []);
   useEffect(() => {
     if (!open || phone) return;
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-    const onDoc = (e: MouseEvent) => { if (!menu.current?.parentElement?.contains(e.target as Node)) close(false); };
+    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
+    const onDoc = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (button.current?.contains(t) || menu.current?.contains(t)) return;
+      close(false);
+    };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open, phone, close]);
@@ -214,7 +219,7 @@ export function OverflowMenu({ label, items, sheetTitle }: { label: string; item
   const render = (item: OverflowItem, role?: "menuitem") => item.href
     ? <Link key={item.id} href={item.href} role={role} tabIndex={role ? -1 : undefined} className={`pk-menu-item${item.danger ? " is-danger" : ""}`} onClick={() => choose(item)}>{item.icon}{item.label}</Link>
     : <button key={item.id} type="button" role={role} tabIndex={role ? -1 : undefined} className={`pk-menu-item${item.danger ? " is-danger" : ""}`} onClick={() => choose(item)}>{item.icon}{item.label}</button>;
-  const onKeyDown = (e: React.KeyboardEvent) => {
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const els = Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
     const i = els.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -224,19 +229,18 @@ export function OverflowMenu({ label, items, sheetTitle }: { label: string; item
   };
   return (
     <div className="relative">
-      <button ref={button} type="button" className="pk-icon-btn" aria-label={label} aria-haspopup={phone ? "dialog" : "menu"} aria-expanded={open} aria-controls={open && !phone ? menuId : undefined} onClick={() => (open ? close() : setOpen(true))}>
+      <button ref={button} type="button" className="pk-icon-btn" aria-label={label} aria-haspopup={phone ? "dialog" : "menu"} aria-expanded={open} aria-controls={open && !phone ? menuId : undefined} data-testid={testId} onClick={() => (open ? close() : setOpen(true))}>
         <IconMore />
       </button>
-      {open && !phone ? (
-        <div ref={menu} id={menuId} role="menu" aria-label={label} className="pk-menu" onKeyDown={onKeyDown}>
-          {ordered.map((item, i) => (
-            <div key={item.id} role="none">
-              {item.danger && i > 0 && !ordered[i - 1].danger ? <div className="pk-menu-sep" role="separator" /> : null}
-              {render(item, "menuitem")}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {/* PAN-36: desktop/tablet dropdown is portaled and fixed to the viewport so it cannot stretch the page. Phones keep the bottom sheet. */}
+      <FixedMenu open={open && !phone} id={menuId} label={label} className="pk-menu" buttonRef={button} menuRef={menu} onKeyDown={onKeyDown}>
+        {ordered.map((item, i) => (
+          <div key={item.id} role="none">
+            {item.danger && i > 0 && !ordered[i - 1].danger ? <div className="pk-menu-sep" role="separator" /> : null}
+            {render(item, "menuitem")}
+          </div>
+        ))}
+      </FixedMenu>
       <BottomSheet open={open && phone} title={sheetTitle ?? label} onClose={() => close()}>
         {ordered.map((item) => render(item))}
       </BottomSheet>

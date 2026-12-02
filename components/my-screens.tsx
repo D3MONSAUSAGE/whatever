@@ -16,6 +16,7 @@ import { ScreenActions, type ScreenLibrary } from "@/components/screen-actions";
 import { ReconnectTv } from "@/components/reconnect-tv";
 import { ScreenOrientation } from "@/components/screen-orientation";
 import { useConfirm } from "@/components/confirm";
+import { confirmAndRemoveScreen, removeScreenConfirm } from "@/components/remove-screen";
 import { useToast } from "@/components/toast";
 import { unifiedEditorPath } from "@/lib/menu-board-unify";
 import { filterScreens, SCREEN_FILTER_MIN, type ScreenStatusFilter } from "@/lib/screen-filter";
@@ -39,17 +40,28 @@ export function MyScreens({ fixture }: { fixture?: { displays: DisplayItem[]; gr
   const showFilters = list.length >= SCREEN_FILTER_MIN;
   const shown = showFilters ? filterScreens(list, query, status) : list;
   const peek = usePeekWeb();
+  const confirm = useConfirm();
+  const toast = useToast();
+  async function removeFromList(display: DisplayItem) {
+    if (fixture) { await confirm.ask(removeScreenConfirm(display, t)); return; } // preview: same dialog, no write
+    if (await confirmAndRemoveScreen(display, t, confirm, toast)) await liveDisplays.reload?.();
+  }
   // Peek preview only (lib/peek-gate.ts): same data, links and ⋯ actions, new layout.
   if (peek) {
     return (
-      <PeekMyScreens displays={displays} groups={groups.data ?? []}
-        billing={!fixture && entitlements.data ? <BillingStatusBanner entitlements={entitlements.data} /> : null} />
+      <>
+        <PeekMyScreens displays={displays} groups={groups.data ?? []}
+          billing={!fixture && entitlements.data ? <BillingStatusBanner entitlements={entitlements.data} /> : null}
+          onRemove={removeFromList} />
+        {confirm.node}
+      </>
     );
   }
   return (
     // overflow-x-clip, not overflow-x-hidden: "hidden" on one axis turns the other into "auto", which made this
     // section its own vertical scroll box that clipped the ⋯ menus and showed an inner scrollbar.
     <section className="min-w-0 overflow-x-clip">
+      {confirm.node}
       <PageHeader compact title={t("screens.title")} lede={t("screens.lede")}
         action={<Link href="/dashboard/screens/add#add-screen" className="btn btn-primary min-h-11">{t("screens.add")}</Link>}
       />
@@ -120,6 +132,7 @@ export function MyScreens({ fixture }: { fixture?: { displays: DisplayItem[]; gr
                     { href: `/dashboard/screens/${display.id}?panel=schedule`, label: t("sa.schedule"), icon: <IconCalendar /> },
                     { href: `/dashboard/screens/${display.id}?panel=playlist`, label: t("sa.playlist"), icon: <IconList /> },
                     { href: `/dashboard/screens/${display.id}`, label: t("screens.openScreen"), icon: <IconTv /> },
+                    { kind: "action", label: t("screens.remove"), danger: true, onSelect: () => { void removeFromList(display); } },
                   ]} />
                 </div>
               </article>
@@ -162,20 +175,7 @@ export function ScreenWorkspace({ id, fixture, library, initialPanel = null }: {
   if (!fixture && !displays.data) return <LoadState error={displays.error} label={t("screens.loadingOne")} />;
   if (!display) return <EmptyState title={t("screens.notInAccount")}>{t("screens.maybeDisconnected")} <Link href="/dashboard/screens" className="underline font-semibold">{t("screens.backToList")}</Link>.</EmptyState>;
   async function removeScreen() {
-    const ok = await confirm.ask({
-      title: t("screens.removeTitle"),
-      body: t("screens.removeBody", { name: display!.name }),
-      confirmLabel: t("screens.remove"),
-      cancelLabel: t("common.cancel"),
-      danger: true,
-    });
-    if (ok !== true) return;
-    try {
-      await api(`/api/displays/${display!.id}`, { method: "DELETE" });
-      location.assign("/dashboard/screens");
-    } catch (err) {
-      toast.show((err as Error).message, true);
-    }
+    if (await confirmAndRemoveScreen(display!, t, confirm, toast)) location.assign("/dashboard/screens");
   }
   const preview = display.boardPreviewUrl || display.media?.url || display.playlist?.url;
   const next = display.nextChange ?? timeline.data?.nextChange ?? null;

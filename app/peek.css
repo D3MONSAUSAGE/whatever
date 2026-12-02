@@ -120,10 +120,12 @@ body.peek[data-theme="dark"] {
   .peek .ps-side { width: var(--pk-rail); padding: 16px 10px; }
   .peek .ps-side .ps-nav-link { width: 48px; }
   .peek .ps-side .pk-setup-card { display: none; }
+  .peek .ps-side .pk-setup-rail { display: grid; }
 }
 body.peek:has(.studio-app) .ps-side { width: var(--pk-rail); padding: 16px 10px; }
 body.peek:has(.studio-app) .ps-side .ps-nav-link { width: 48px; }
 body.peek:has(.studio-app) .ps-side .pk-setup-card { display: none; }
+body.peek:has(.studio-app) .ps-side .pk-setup-rail { display: none; }
 
 .peek .ps-topbar { min-height: var(--pk-topbar); gap: 8px; padding: 8px 8px 8px 16px; background: var(--pk-bg); border-bottom: var(--pk-outline) solid var(--pk-line); backdrop-filter: none; -webkit-backdrop-filter: none; }
 @media (min-width: 768px) { .peek .ps-topbar { min-height: var(--pk-header); padding: 0 32px 0 40px; gap: 12px; } }
@@ -306,6 +308,7 @@ a.pk-card:focus-visible { outline: 2px solid var(--pk-primary); outline-offset: 
 .pk-sheet::before { content: ""; display: block; width: 40px; height: 4px; margin: 4px auto 12px; border-radius: 2px; background: var(--pk-line); }
 .pk-sheet-title { padding: 0 8px 8px; font-family: var(--pk-font-display); font-weight: 800; font-size: 18px; margin: 0; }
 .pk-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 220px; padding: 6px; background: var(--pk-surface); border: var(--pk-outline) solid var(--pk-line); border-radius: 16px; box-shadow: 0 18px 40px rgba(37,26,58,0.18); }
+.pk-menu.is-fixed { position: fixed; right: auto; bottom: auto; overflow-y: auto; z-index: 80; }
 .pk-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; text-align: left; font: 500 15px var(--pk-font-text); color: var(--pk-text); cursor: pointer; text-decoration: none; }
 .pk-menu-item svg { width: 20px; height: 20px; color: var(--pk-muted); flex: none; }
 .pk-menu-item:hover, .pk-menu-item:focus-visible { background: var(--pk-surface2); outline: none; }
@@ -363,6 +366,13 @@ body:has(.pk-scrim) .pk-fab, body:has(.pk-sheet-scrim) .pk-fab, body:has(.ps-she
 .pk-check-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--pk-primary); flex: none; }
 .pk-check-row.is-locked { background: var(--pk-bg); }
 .pk-check-row.is-removal { border: 2px dashed var(--pk-error); background: var(--pk-error-tint); }
+
+/* PAN-36: compact Continue setup in the collapsed (768–1279) icon rail. Hidden on the wide sidebar and in the editor. */
+.pk-setup-rail { display: none; place-items: center; width: 48px; height: 48px; margin: 0 0 8px; border-radius: 14px; color: var(--pk-on-primary-tint); }
+.pk-setup-rail:hover, .pk-setup-rail:focus-visible { background: var(--pk-primary-tint); }
+.pk-setup-rail-ring { display: block; width: 28px; height: 28px; }
+.pk-setup-rail-ring circle.is-track { stroke: var(--pk-line); }
+.pk-setup-rail-ring circle.is-value { stroke: var(--pk-live); }
 
 .pk-setup-card { padding: 14px; margin-bottom: 12px; border-radius: 16px; background: var(--pk-surface2); border: var(--pk-outline) solid var(--pk-line); color: var(--pk-text); }
 .pk-setup-title { font-weight: 700; font-size: 14px; }
