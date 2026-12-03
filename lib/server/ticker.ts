@@ -1,6 +1,6 @@
 import { db } from "@/lib/server/supabase";
 import { isMissingSchema } from "@/lib/server/schema";
-import { parseTickerInput, TICKER_MESSAGE_MAX, type TickerInputError, type TickerSettings } from "@/lib/ticker";
+import { parseTickerInput, TICKER_ERROR_CODES, TICKER_MESSAGE_MAX, type TickerInputError, type TickerSettings } from "@/lib/ticker";
 
 export const TICKER_NOT_READY = "The ticker isn't available yet. Try again after the next update.";
 
@@ -16,9 +16,18 @@ export function tickerInputMessage(error: TickerInputError) {
   return INPUT_MESSAGES[error];
 }
 
-export function parseTickerBody(raw: unknown): { ticker: TickerSettings } | { message: string } {
+export function tickerInputCode(error: TickerInputError) {
+  return TICKER_ERROR_CODES[error];
+}
+
+/**
+ * A request's `ticker` value. `null` resets the screen (stored value becomes SQL null: message and colors are
+ * forgotten, GET returns `ticker: null`). An object is validated and stored as sent (omitted fields take defaults).
+ */
+export function parseTickerBody(raw: unknown): { ticker: TickerSettings | null } | { message: string; code: string } {
+  if (raw === null) return { ticker: null };
   const parsed = parseTickerInput(raw);
-  if (!parsed.ok) return { message: tickerInputMessage(parsed.error) };
+  if (!parsed.ok) return { message: tickerInputMessage(parsed.error), code: tickerInputCode(parsed.error) };
   return { ticker: parsed.ticker };
 }
 
@@ -27,9 +36,9 @@ export function parseTickerBody(raw: unknown): { ticker: TickerSettings } | { me
  * displays.ticker: content_version, assignments and playback are left alone, so TVs pick it up on their next
  * poll without reloading what they play.
  */
-export async function writeTicker(accountId: string, displayIds: string[], ticker: TickerSettings) {
-  if (!displayIds.length) return { ok: true as const, ids: [] as string[], ticker };
-  const stored: TickerSettings = { ...ticker, updatedAt: new Date().toISOString() };
+export async function writeTicker(accountId: string, displayIds: string[], ticker: TickerSettings | null) {
+  if (!displayIds.length) return { ok: true as const, ids: [] as string[], ticker: null as TickerSettings | null };
+  const stored: TickerSettings | null = ticker ? { ...ticker, updatedAt: new Date().toISOString() } : null;
   const written = await db()
     .from("displays")
     .update({ ticker: stored })

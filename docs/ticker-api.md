@@ -1,6 +1,6 @@
 # Scrolling ticker (PAN-37): API contract
 
-Status: draft for Gother's review. Everything below is **additive**. No existing field, route or behavior changes.
+Status: approved by Gother for Flutter compatibility (with the three polish notes below applied). Everything below is **additive**. No existing field, route or behavior changes.
 Source of truth in code: `lib/ticker.ts` (types, limits, validation), migration `supabase/migrations/0042_display_ticker.sql`.
 
 ## 1. Where the setting lives
@@ -28,7 +28,7 @@ Source of truth in code: `lib/ticker.ts` (types, limits, validation), migration 
 | field | type | rules |
 |---|---|---|
 | `enabled` | boolean | **required** on write |
-| `message` | string | one line of plain text. Server collapses whitespace/control chars/line breaks to single spaces and trims. **Max 200 characters** after cleaning. Required (non-empty) when `enabled` is true; may be empty when false. Rendered as text, never HTML. |
+| `message` | string | one line of plain text. Server collapses whitespace/control chars/line breaks to single spaces and trims. **Max 200 characters, counted in Unicode code points** (`[...message].length` in JS, `message.runes.length` in Dart; *not* UTF-16 units such as Dart `String.length`, so one emoji counts as 1) after cleaning. Required (non-empty) when `enabled` is true; may be empty when false. Rendered as text, never HTML. |
 | `speed` | enum `"slow" \| "normal" \| "fast"` | optional on write, default `"normal"`. See speed units below. |
 | `textColor` | `#rrggbb` | optional on write, default `#ffffff`. `#rgb` is accepted and expanded; stored/returned lowercase `#rrggbb` (same format as Brand Kit). |
 | `backgroundColor` | `#rrggbb` | optional on write, default `#111816`. |
@@ -37,8 +37,15 @@ Source of truth in code: `lib/ticker.ts` (types, limits, validation), migration 
 Readability rule: when `enabled` is true, the WCAG contrast ratio of `textColor` vs `backgroundColor` must be **≥ 3**,
 otherwise the write is refused (400). Turning it off is always allowed.
 
-Off: send `{ "enabled": false, ... }` (message/colors are kept so turning it back on restores them) or send `ticker: null`
-(same as `{ "enabled": false }` with defaults).
+### Off vs reset (`enabled:false` vs `ticker: null`)
+
+| you send | stored on the screen | what `GET /api/displays` returns afterwards | TV |
+|---|---|---|---|
+| `"ticker": { "enabled": false, ... }` | the object **exactly as sent**, with defaults for omitted fields (`message` `""`, `speed` `normal`, default colors) and a new `updatedAt`. **Send the current `message`/`speed`/colors with it to keep them**, so turning it back on restores them. | `"ticker": { "enabled": false, "message": "...", ... , "updatedAt": "..." }` (an object) | no ticker, full screen |
+| `"ticker": null` | **reset**: SQL null. The message, speed and colors are forgotten. | `"ticker": null` (same as a screen that never had one) | no ticker, full screen |
+
+The omitted-field defaults apply on every write, so a client that wants to keep the old message when turning off must send it.
+The `ticker` key is never omitted from the screen row: it is an object or `null`.
 
 ### Speed units
 
@@ -65,23 +72,30 @@ Each screen row gains `ticker: <object above> | null`. `null` = never set (off).
 
 - Same route that already takes `name`, `locationId`, `orientation`. `ticker` is written only when present.
 - `ticker` can be combined with `name`/`locationId`/`orientation` in one body. A body with `mediaId` still ignores everything else (unchanged).
-- 200 `{ "ok": true, "ticker": {...stored object incl. updatedAt} }` when only `ticker` is sent; otherwise the existing response (`{ ok: true }` or the rename warning).
+- 200 `{ "ok": true, "ticker": {...stored object incl. updatedAt} | null }` (`null` after a reset) when only `ticker` is sent; otherwise the existing response (`{ ok: true }` or the rename warning).
 - 400 for invalid input (messages below), 404 if the screen isn't an active screen in the account, 503 `"The ticker isn't available yet..."` if migration 0042 isn't applied.
 
-### Write a group: `POST /api/screen-groups/:id/settings` with `{ "ticker": {...} }` (new)
+### Write a group: `POST /api/screen-groups/:id/settings` with `{ "ticker": {...} | null }` (new)
 
-- Writes the same ticker object onto every current member screen of the group (active screens in the account only).
+- Writes the same ticker object (or, for `null`, resets) on every current member screen of the group (active screens in the account only).
 - 200 `{ "ok": true, "groupId": "...", "displayIds": ["..."], "ticker": {...} }` — `displayIds` is exactly the set of screens that were changed.
 - 400 `"Add screens to this group first."` for an empty group; 400 for invalid input; 404 for an unknown group; 429 shares the existing publish rate limit (60 per 15 minutes per user).
 - `POST /api/displays/publish` (playlist publish) **does not** accept or change the ticker.
 
-### 400 messages (stable English text, localized to Spanish by the existing mechanism)
+### 400 errors (stable `code`, existing `{ error, code }` shape)
 
-- `Send the ticker settings.` (not an object / `enabled` not boolean)
-- `Enter a ticker message of up to 200 characters.`
-- `Choose slow, normal or fast.`
-- `Choose colors as #rrggbb.`
-- `The text and background colors are too close to read. Pick colors with more contrast.`
+Branch on `code`, never on the text. `error` is English (Spanish for Spanish accounts/`Accept-Language`); `code` never changes.
+
+| `code` | when | English `error` |
+|---|---|---|
+| `ticker_invalid` | `ticker` is not an object or `null`, or `enabled` is not a boolean | `Send the ticker settings.` |
+| `ticker_message` | message empty while `enabled` is true, or over 200 code points | `Enter a ticker message of up to 200 characters.` |
+| `ticker_speed` | `speed` is not `slow`, `normal` or `fast` | `Choose slow, normal or fast.` |
+| `ticker_color` | `textColor`/`backgroundColor` is not `#rgb`/`#rrggbb` | `Choose colors as #rrggbb.` |
+| `ticker_contrast` | enabled and contrast ratio < 3 (mark both color fields) | `The text and background colors are too close to read. Pick colors with more contrast.` |
+
+Other responses keep their existing codes: `not_found` (404 screen/group), `validation_failed` (400 `Add screens to this group first.`, `Nothing to update.`),
+`rate_limited` (429), `unavailable` (503 when migration 0042 is missing).
 
 ## 4. How TVs get it (player side; web player only)
 
@@ -112,4 +126,4 @@ Each screen row gains `ticker: <object above> | null`. `null` = never set (off).
 - Current app is unaffected: `ticker` is an extra key on `GET /api/displays`.
 - Optional, only if Francisco approves separately: a settings UI in the Manage screen dialog using
   `PATCH /api/displays/:id { ticker }` and `POST /api/screen-groups/:id/settings { ticker }`, with the limits above
-  (200 chars, enum speed, `#rrggbb`, contrast ≥ 3 when on).
+  (200 code points, enum speed, `#rrggbb`, contrast ≥ 3 when on) and the error `code`s above.

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cleanTickerMessage, parseTickerInput, playerTicker, readTicker, TICKER_MESSAGE_MAX, tickerContrast } from "@/lib/ticker";
+import { cleanTickerMessage, parseTickerInput, playerTicker, readTicker, TICKER_MESSAGE_MAX, tickerContrast, tickerMessageLength } from "@/lib/ticker";
 import { PLAYER_BUILD } from "@/lib/player-build";
 import { API_MESSAGES_ES } from "@/lib/i18n/api-messages";
-import { tickerInputMessage } from "@/lib/server/ticker";
+import { parseTickerBody, tickerInputCode, tickerInputMessage } from "@/lib/server/ticker";
+import { fail } from "@/lib/server/http";
+import { localizeError } from "@/lib/server/error-codes";
 
 describe("PAN-37 ticker settings", () => {
   it("is off for screens that never set it", () => {
@@ -43,6 +45,55 @@ describe("PAN-37 ticker settings", () => {
 
   it("every ticker error has Spanish", () => {
     for (const e of ["shape", "message", "speed", "color", "contrast"] as const) expect(API_MESSAGES_ES[tickerInputMessage(e)]).toBeTruthy();
+  });
+});
+
+describe("PAN-37 contract polish: code points, null vs off, error codes", () => {
+  it("counts the 200 limit in Unicode code points, not UTF-16 units", () => {
+    const emoji200 = "😀".repeat(200); // 200 code points, 400 UTF-16 units
+    expect(emoji200.length).toBe(400);
+    expect(tickerMessageLength(emoji200)).toBe(200);
+    expect(parseTickerInput({ enabled: true, message: emoji200 }).ok).toBe(true);
+    expect(parseTickerInput({ enabled: true, message: emoji200 + "x" })).toEqual({ ok: false, error: "message" });
+    const stored = readTicker({ enabled: true, message: "😀".repeat(250) });
+    expect(tickerMessageLength(stored!.message)).toBe(200);
+    expect(stored!.message.endsWith("😀")).toBe(true); // never cut through a surrogate pair
+  });
+
+  it("null resets (SQL null, GET null); enabled:false keeps what was sent and GET returns the object", () => {
+    expect(parseTickerBody(null)).toEqual({ ticker: null });
+    expect(readTicker(null)).toBeNull();
+    const off = parseTickerBody({ enabled: false, message: "Keep me", speed: "fast", textColor: "#111111", backgroundColor: "#ffd84d" });
+    expect(off).toEqual({ ticker: { enabled: false, message: "Keep me", speed: "fast", textColor: "#111111", backgroundColor: "#ffd84d" } });
+    expect(readTicker({ ...(off as { ticker: object }).ticker, updatedAt: "2026-12-03T00:00:00.000Z" })).toMatchObject({ enabled: false, message: "Keep me", textColor: "#111111" });
+    expect(playerTicker((off as { ticker: object }).ticker)).toBeNull(); // off: nothing sent to the TV
+  });
+
+  it("each 400 has a stable code in the existing { error, code } shape", async () => {
+    const cases: [unknown, string][] = [
+      [[], "ticker_invalid"],
+      [{ enabled: "yes" }, "ticker_invalid"],
+      [{ enabled: true, message: "" }, "ticker_message"],
+      [{ enabled: true, message: "x".repeat(201) }, "ticker_message"],
+      [{ enabled: true, message: "x", speed: "warp" }, "ticker_speed"],
+      [{ enabled: true, message: "x", textColor: "red" }, "ticker_color"],
+      [{ enabled: true, message: "x", textColor: "#777777", backgroundColor: "#888888" }, "ticker_contrast"],
+    ];
+    for (const [input, code] of cases) {
+      const parsed = parseTickerBody(input);
+      expect("code" in parsed).toBe(true);
+      if (!("code" in parsed)) continue;
+      expect(parsed.code).toBe(code);
+      const res = fail(parsed.message, 400, parsed.code);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: parsed.message, code });
+      // Spanish text is swapped in, the code never changes.
+      const req = new Request("http://localhost/api/displays/x", { headers: { "accept-language": "es" } });
+      const es = await (await localizeError(req, fail(parsed.message, 400, parsed.code))).json();
+      expect(es.code).toBe(code);
+      expect(es.error).not.toBe(parsed.message);
+    }
+    expect(new Set(["shape", "message", "speed", "color", "contrast"].map((e) => tickerInputCode(e as never))).size).toBe(5);
   });
 });
 

@@ -4,7 +4,7 @@ import { api, type DisplayItem, type ScreenGroupItem } from "@/lib/api";
 import { useT } from "@/lib/i18n/client";
 import { ColorField } from "@/components/color-field";
 import {
-  cleanTickerMessage, readTicker, TICKER_DEFAULTS, TICKER_HEIGHT_RATIO, TICKER_MESSAGE_MAX, TICKER_MIN_CONTRAST,
+  cleanTickerMessage, readTicker, TICKER_DEFAULTS, TICKER_HEIGHT_RATIO, TICKER_MESSAGE_MAX, TICKER_MIN_CONTRAST, tickerMessageLength,
   TICKER_PX_PER_SECOND, TICKER_SPEEDS, tickerContrast, type TickerSettings, type TickerSpeed,
 } from "@/lib/ticker";
 
@@ -41,11 +41,13 @@ export function ScreenTicker({ target, onChanged, onMessage, preview = false }: 
   const message = cleanTickerMessage(draft.message);
   const contrast = tickerContrast(draft.textColor, draft.backgroundColor);
   const lowContrast = contrast < TICKER_MIN_CONTRAST;
+  const length = tickerMessageLength(message);
+  const tooLong = length > TICKER_MESSAGE_MAX;
   const needMessage = draft.enabled && !message;
   const dirty = !sameTicker({ ...draft, message }, start) || mixed;
   const pickedGroup = target.kind === "screen" && to !== "screen" ? target.groups.find((group) => group.id === to) ?? null : null;
   const anyOn = saved.some((item) => item?.enabled && item.message);
-  const canPublish = !preview && !busy && !(draft.enabled && (needMessage || lowContrast)) && (dirty || Boolean(pickedGroup)) && (draft.enabled || anyOn || Boolean(pickedGroup) || mixed);
+  const canPublish = !preview && !busy && !tooLong && !(draft.enabled && (needMessage || lowContrast)) && (dirty || Boolean(pickedGroup)) && (draft.enabled || anyOn || Boolean(pickedGroup) || mixed);
 
   function edit(patch: Partial<TickerSettings>) {
     setTouched(true);
@@ -93,9 +95,9 @@ export function ScreenTicker({ target, onChanged, onMessage, preview = false }: 
       </label>
       <label className="grid gap-1 text-sm">
         <span className="font-semibold">{t("ticker.message")}</span>
-        <input className="field w-full min-h-11" id={`${idBase}-message`} value={draft.message} maxLength={TICKER_MESSAGE_MAX}
+        <input className="field w-full min-h-11" id={`${idBase}-message`} value={draft.message}
           placeholder={t("ticker.messagePlaceholder")} onChange={(e) => edit({ message: e.target.value })} data-testid="ticker-message" />
-        <span className="text-xs text-muted text-right">{t("ticker.count", { n: message.length, max: TICKER_MESSAGE_MAX })}</span>
+        <span className={`text-xs text-right ${tooLong ? "text-danger" : "text-muted"}`} data-testid="ticker-count">{t("ticker.count", { n: length, max: TICKER_MESSAGE_MAX })}</span>
       </label>
       <fieldset className="grid gap-2">
         <legend className="text-sm font-semibold mb-1">{t("ticker.speed")}</legend>

@@ -30,7 +30,7 @@ export const GET = withLocalizedErrors(async function GET(req: Request, { params
 
 // Rename ({ name }), move or clear a location ({ locationId }, null clears), set how the TV is set up
 // ({ orientation: "landscape" | "portrait" }; never rotates the TV), set the scrolling ticker ({ ticker }, PAN-37,
-// see lib/ticker.ts; null turns it off; never bumps the content version), or publish ({ mediaId }, null clears the screen).
+// see lib/ticker.ts; null resets it to off and forgets the message/colors; never bumps the content version), or publish ({ mediaId }, null clears the screen).
 // A body with mediaId ignores the rest. Fields not sent are left as they are.
 export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
@@ -65,12 +65,12 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
   const hasLocation = "locationId" in body;
   // Vertical boards (0037): written only when sent, so older clients that PATCH { name } keep it.
   const hasOrientation = "orientation" in body;
-  // Scrolling ticker (0042): written only when sent. { ticker: null } is the same as { ticker: { enabled: false } }.
+  // Scrolling ticker (0042): written only when sent. { ticker: null } resets to never-set (GET returns null); { enabled: false } keeps the message and colors that are sent.
   const hasTicker = "ticker" in body;
   if (!hasName && !hasLocation && !hasOrientation && !hasTicker) return fail("Nothing to update.", 400);
   if (hasTicker) {
-    const parsed = parseTickerBody(body.ticker === null ? { enabled: false } : body.ticker);
-    if ("message" in parsed) return fail(parsed.message, 400);
+    const parsed = parseTickerBody(body.ticker);
+    if ("message" in parsed) return fail(parsed.message, 400, parsed.code);
     if (hasName && !String(body.name).trim()) return fail("Name can't be empty.", 400);
     const written = await writeTicker(admin.accountId, [id], parsed.ticker);
     if (!written.ok) return written.notReady ? fail(TICKER_NOT_READY, 503) : fail("Couldn't update the screen. Try again.", 500);

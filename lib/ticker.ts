@@ -38,7 +38,12 @@ export type PlayerTicker = {
 
 export const TICKER_SPEEDS: readonly TickerSpeed[] = ["slow", "normal", "fast"] as const;
 export const TICKER_PX_PER_SECOND: Record<TickerSpeed, number> = { slow: 90, normal: 150, fast: 240 };
+/** Maximum message length, counted in Unicode code points ([...message].length), not UTF-16 units. */
 export const TICKER_MESSAGE_MAX = 200;
+/** Length of a message the way the limit counts it: Unicode code points. */
+export function tickerMessageLength(message: string): number {
+  return Array.from(message).length;
+}
 export const TICKER_HEIGHT_RATIO = 0.085;
 /** Below this text/background contrast the ticker can't be read from across a room, so publishing is refused. */
 export const TICKER_MIN_CONTRAST = 3;
@@ -92,7 +97,7 @@ export function readTicker(raw: unknown): TickerSettings | null {
   const r = raw as Record<string, unknown>;
   return {
     enabled: r.enabled === true,
-    message: cleanTickerMessage(r.message).slice(0, TICKER_MESSAGE_MAX),
+    message: Array.from(cleanTickerMessage(r.message)).slice(0, TICKER_MESSAGE_MAX).join(""),
     speed: isTickerSpeed(r.speed) ? r.speed : TICKER_DEFAULTS.speed,
     textColor: hex(r.textColor) ?? TICKER_DEFAULTS.textColor,
     backgroundColor: hex(r.backgroundColor) ?? TICKER_DEFAULTS.backgroundColor,
@@ -102,13 +107,22 @@ export function readTicker(raw: unknown): TickerSettings | null {
 
 export type TickerInputError = "message" | "speed" | "color" | "contrast" | "shape";
 
+/** Stable machine-readable `code` of each 400 (response shape `{ error, code }`). */
+export const TICKER_ERROR_CODES: Record<TickerInputError, string> = {
+  shape: "ticker_invalid",
+  message: "ticker_message",
+  speed: "ticker_speed",
+  color: "ticker_color",
+  contrast: "ticker_contrast",
+};
+
 /** A publish body's `ticker` → settings to store, or the reason it is refused. */
 export function parseTickerInput(raw: unknown): { ok: true; ticker: TickerSettings } | { ok: false; error: TickerInputError } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "shape" };
   const r = raw as Record<string, unknown>;
   if (typeof r.enabled !== "boolean") return { ok: false, error: "shape" };
   const message = cleanTickerMessage(r.message ?? "");
-  if (message.length > TICKER_MESSAGE_MAX) return { ok: false, error: "message" };
+  if (tickerMessageLength(message) > TICKER_MESSAGE_MAX) return { ok: false, error: "message" };
   if (r.enabled && !message) return { ok: false, error: "message" };
   const speed = r.speed === undefined ? TICKER_DEFAULTS.speed : r.speed;
   if (!isTickerSpeed(speed)) return { ok: false, error: "speed" };

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Apply screen settings to every screen in a group (PAN-37). Body: { ticker } (lib/ticker.ts; null turns it off).
+ * Apply screen settings to every screen in a group (PAN-37). Body: { ticker } (lib/ticker.ts; null resets every member to never-set).
  * The group is only a way to pick screens: the same settings are written onto each current member's displays row,
  * the per-screen source of truth. Screens outside the group are never touched, and screens added to the group
  * later keep their own settings. TVs pick it up on their normal poll; playback is not restarted.
@@ -27,8 +27,8 @@ export const POST = withLocalizedErrors(async function POST(req: Request, { para
   if (!isUuid(id)) return fail("Screen group not found.", 404);
   const body = await readJson(req);
   if (!("ticker" in body)) return fail("Nothing to update.", 400);
-  const parsed = parseTickerBody(body.ticker === null ? { enabled: false } : body.ticker);
-  if ("message" in parsed) return fail(parsed.message, 400);
+  const parsed = parseTickerBody(body.ticker);
+  if ("message" in parsed) return fail(parsed.message, 400, parsed.code);
 
   const [group, members] = await Promise.all([
     db().from("screen_groups").select("id").eq("id", id).eq("account_id", admin.accountId).maybeSingle(),
