@@ -616,7 +616,12 @@ export function TemplateEditor({
   // PAN-40: with the ticker on, a template board is drawn on the shape of the area above the TV's band (fills the
   // screen edge to edge), exactly as the server draws the published image. Same document otherwise.
   const tickerCanvasOn = engine === "design" && Boolean(tickerShown);
-  const viewDoc = useMemo<LayoutDocument>(() => (tickerCanvasOn && tickerShown ? { ...doc, ticker: tickerShown } : doc), [doc, tickerCanvasOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The ticker key on `doc` is only what was loaded or last saved: the live toggle is `tickerShown`, so it is replaced
+  // here (and dropped when the ticker is off), exactly like withTicker() does for the saved document.
+  const viewDoc = useMemo<LayoutDocument>(() => {
+    const { ticker: _loaded, ...rest } = doc;
+    return tickerCanvasOn && tickerShown ? { ...rest, ticker: tickerShown } : rest;
+  }, [doc, tickerCanvasOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [czOpen, setCzOpen] = useState(false);
   const [czScope, setCzScope] = useState<HeadingScope>("all");
   // Guided customization: overflow the owner's size changes add (never an existing board's own fit), and the

@@ -115,4 +115,13 @@ describe("PAN-40: boards with a ticker fill the screen", () => {
     expect(html).toContain("c.canvasWidth === 1080 && c.canvasHeight === 1920");
     expect(html).toContain("return { w: 1920, h: 1080 };");
   });
+
+  it("the editor preview draws the live ticker toggle, never the ticker key that was loaded with the board", () => {
+    const src = readFileSync("components/menu-templates.tsx", "utf8");
+    const at = src.indexOf("const viewDoc = useMemo");
+    expect(at).toBeGreaterThan(0);
+    const block = src.slice(at, at + 420);
+    expect(block).toContain("const { ticker: _loaded, ...rest } = doc;");
+    expect(block).toContain("tickerCanvasOn && tickerShown ? { ...rest, ticker: tickerShown } : rest");
+  });
 });
