@@ -116,7 +116,7 @@ export function createPlayer(options = {}) {
   if (options.cache) {
     window_.Promise = Promise;
     window_.URL = { createObjectURL: () => { const u = "blob:fake/" + (++blobSeq); live[u] = 1; stats.blobsMade++; return u; }, revokeObjectURL: (u) => { delete live[u]; } };
-    window_.fetch = (u) => Thenable((res, rej) => setTimeout_(() => {
+    window_.fetch = (u) => Thenable((res) => setTimeout_(() => {
       stats.fetches++;
       if (!S.online || expired(u) || String(u).includes("bad")) { res({ ok: false }); return; }
       res({ ok: true, headers: { get: () => "1000" }, blob: () => Thenable((r2) => r2({ size: 1000, type: "image/jpeg" })) });

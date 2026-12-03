@@ -8,7 +8,7 @@ const MIN = 60_000, HOUR = 60 * MIN;
 const img = (n, ms = 8000) => ({ mediaId: n, url: `https://cdn.test/${n}.jpg`, durationMs: ms, kind: "image" });
 const playlist = (items) => ({ id: "p1", transition: "none", playbackMode: "auto", items });
 // Longest time (virtual ms) the stage showed nothing a viewer could see, sampled on every timer.
-function blankTime(p, ms, hidden = false) {
+function blankTime(p, ms) {
   let last = p.now, blank = 0;
   p.run(ms, (t) => { if (p.paintBlank()) blank += t - last; last = t; });
   return blank;
