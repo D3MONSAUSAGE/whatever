@@ -15,6 +15,7 @@ import { AssignedThumb } from "@/components/assigned-thumb";
 import { ScreenActions, type ScreenLibrary } from "@/components/screen-actions";
 import { ReconnectTv } from "@/components/reconnect-tv";
 import { ScreenOrientation } from "@/components/screen-orientation";
+import { ScreenTicker } from "@/components/screen-ticker";
 import { useConfirm } from "@/components/confirm";
 import { confirmAndRemoveScreen, removeScreenConfirm } from "@/components/remove-screen";
 import { useToast } from "@/components/toast";
@@ -168,6 +169,7 @@ export function ScreenWorkspace({ id, fixture, library, initialPanel = null }: {
   const t = useT();
   const displays = useApi<DisplayItem[]>(fixture ? null : "/api/displays", 10_000);
   const timeline = useApi<{ nextChange: DisplayItem["nextChange"] }>(fixture ? null : `/api/displays/${id}/timeline`, 10_000);
+  const screenGroups = useApi<ScreenGroupItem[]>(fixture ? null : "/api/screen-groups");
   const confirm = useConfirm();
   const toast = useToast();
   const peek = usePeekWeb();
@@ -216,6 +218,8 @@ export function ScreenWorkspace({ id, fixture, library, initialPanel = null }: {
           <ScreenActions display={display} preview={Boolean(fixture)} library={library} initialPanel={initialPanel} onChanged={() => displays.reload()} />
           {reconnectFirst ? null : reconnect}
           <ScreenOrientation display={display} preview={Boolean(fixture)} onChanged={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />
+          <ScreenTicker target={{ kind: "screen", display, groups: (screenGroups.data ?? []).filter((group) => group.displayIds.length > 0) }}
+            preview={Boolean(fixture)} onChanged={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />
         </article>
         {confirm.node}
         {toast.node}
@@ -344,6 +348,7 @@ export function GroupWorkspace({ id }: { id: string }) {
   const t = useT();
   const groups = useApi<ScreenGroupItem[]>("/api/screen-groups");
   const displays = useApi<DisplayItem[]>("/api/displays", 10_000);
+  const toast = useToast();
   const group = groups.data?.find((item) => item.id === id);
   if (!groups.data || !displays.data) return <LoadState error={groups.error || displays.error} label={t("groups.loadingOne")} />;
   if (!group) return <EmptyState title={t("groups.notInAccount")}><Link href="/dashboard/screens/groups" className="underline font-semibold">{t("groups.back")}</Link>.</EmptyState>;
@@ -356,6 +361,12 @@ export function GroupWorkspace({ id }: { id: string }) {
         action={<Link href="/dashboard/screens/groups" className="btn btn-primary min-h-11">{t("groups.all")}</Link>}
       />
       <GroupPublish groupId={group.id} members={members} onChanged={() => displays.reload()} />
+      {members.length ? (
+        <article className="card p-4 mb-4 min-w-0" data-testid="group-ticker">
+          <ScreenTicker target={{ kind: "group", groupId: group.id, members }} onChanged={() => { void displays.reload(); }} onMessage={(text, error) => toast.show(text, error)} />
+        </article>
+      ) : null}
+      {toast.node}
       <article className="card p-4 mb-4 text-sm">
         <h2 className="font-semibold">{t("groups.whatWins")}</h2>
         <ol className="mt-2 list-decimal pl-5 grid gap-1">

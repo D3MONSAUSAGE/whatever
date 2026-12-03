@@ -67,8 +67,10 @@ describe("screen API contract", () => {
     expect(Object.keys(row).sort()).toEqual([
       "acknowledgedAt", "activeSchedules", "boardPreviewUrl", "connected", "contentVersion",
       "currentSchedule", "entitled", "id", "lastSeenAt", "location", "media", "name", "nextChange",
-      "online", "orientation", "playerError", "playingAt", "playlist", "reportedState", "reportedViewport",
+      "online", "orientation", "playerError", "playingAt", "playlist", "reportedState", "reportedViewport", "ticker",
     ]);
+    // PAN-37 (0042): additive; every screen starts with no ticker (off).
+    expect(row.ticker).toBeNull();
     // Vertical boards (0037): additive; existing screens read landscape and no viewport until a player reports one.
     expect(row.orientation).toBe("landscape");
     expect(row.reportedViewport).toBeNull();

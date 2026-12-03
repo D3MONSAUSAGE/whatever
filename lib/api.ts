@@ -56,6 +56,8 @@ export type DisplayItem = {
   orientation?: "landscape" | "portrait";
   /** The viewport the TV browser last reported; null until a player that reports it runs. Warnings only. */
   reportedViewport?: { width: number; height: number; at: string | null } | null;
+  /** PAN-37: scrolling ticker settings; null or absent = off. */
+  ticker?: import("@/lib/ticker").TickerSettings | null;
 };
 
 export type ScheduleSummary = { id: string; name: string; playlistId: string; playlistName: string; target: "display" | "group"; priority: number };
