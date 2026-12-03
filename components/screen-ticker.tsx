@@ -224,13 +224,13 @@ function useBoxSize<T extends HTMLElement>(deps: unknown[]) {
  * stretched) into the area above the reserved band. With no ticker it renders `children` exactly as before.
  * `className` carries the board's own frame classes (tpl-board, is-portrait, tpl-tv) so the frame keeps its size.
  */
-export function TickerFrame({ ticker, className, children }: { ticker: TickerSettings | null; className: string; children: React.ReactNode }) {
+export function TickerFrame({ ticker, className, style, children }: { ticker: TickerSettings | null; className: string; style?: React.CSSProperties; children: React.ReactNode }) {
   const { box, size } = useBoxSize<HTMLDivElement>([Boolean(ticker)]);
   if (!ticker) return <>{children}</>;
   const { short, band, reserve } = tickerReserve(size.w, size.h);
   const scale = size.h > 0 ? Math.max(0.5, (size.h - reserve) / size.h) : 0.89;
   return (
-    <div ref={box} className={className} data-testid="tpl-ticker-frame" data-reserve={reserve}>
+    <div ref={box} className={className} style={style} data-testid="tpl-ticker-frame" data-reserve={reserve}>
       <div className="absolute top-0" style={{ left: `${((1 - scale) / 2) * 100}%`, width: `${scale * 100}%` }}>{children}</div>
       {size.w > 0 ? <TickerStrip ticker={ticker} width={size.w} short={short} band={band} reserve={reserve} /> : null}
     </div>

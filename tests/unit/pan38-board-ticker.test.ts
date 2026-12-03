@@ -83,4 +83,14 @@ describe("PAN-38 rename: Digital Boards (labels only)", () => {
       expect(es[key]).toBeTruthy();
     }
   });
+
+  it("the production classic editor offers the ticker, previews the band and saves ticker-only changes alone", () => {
+    const src = readFileSync("components/classic-editor.tsx", "utf8");
+    expect(src).toContain("<TickerFields value={ticker} onChange={editTicker}");
+    expect(src).toContain("<TickerFrame ticker={tickerShown}");
+    expect(src).toContain("JSON.stringify({ ticker: tickerSaved })");
+    expect(src).toContain("hasUnsavedEdits(current, baseline.current) || tickerChanged");
+    const boards = readFileSync("components/menu-boards.tsx", "utf8");
+    expect(boards).toContain("ticker: menu.ticker ?? null");
+  });
 });
