@@ -46,6 +46,8 @@ export type MenuBoard = {
   imageUrl: string | null;
   createdAt: string;
   updatedAt: string;
+  /** PAN-38 (0043): the board's published ticker; null or absent = none. */
+  ticker?: import("@/lib/ticker").TickerSettings | null;
 };
 
 type View =
@@ -93,7 +95,7 @@ function openClassified(menu: MenuBoard, screenId: string | null): View | null {
     return { mode: "layout", boardId: menu.id, template: classified.document.template, screenId };
   }
   if (classified.kind === "classic") {
-    return { mode: "classic", draft: { id: menu.id, name: menu.name, template: classified.template, content: classified.content, displayIds: [], imageUrl: menu.imageUrl }, screenId };
+    return { mode: "classic", draft: { id: menu.id, name: menu.name, template: classified.template, content: classified.content, displayIds: [], imageUrl: menu.imageUrl, ticker: menu.ticker ?? null }, screenId };
   }
   return null;
 }
@@ -317,6 +319,7 @@ export function MenuBoards({
           onNewBoard={(document, name) => { toast.show(t("tpl.newBoardFrom")); setView({ mode: "template", menuId: null, name, document, classic: null }); }}
           displays={displays.data ? displays.data.filter((d) => d.connected) : null}
           board={view.menuId ? menus.data?.menus.find((item) => item.id === view.menuId) ?? null : null}
+          savedTicker={view.menuId ? menus.data?.menus.find((item) => item.id === view.menuId)?.ticker ?? null : null}
           brand={kit}
           preview={Boolean(fixture)}
           fixtureLibrary={fixture?.studio?.library}

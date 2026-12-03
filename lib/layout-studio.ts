@@ -1,5 +1,6 @@
 /** Layout Studio boards. Shared by the editor and the server. No database and no HTML from clients. */
 
+import { documentTicker, type TickerSettings } from "@/lib/ticker";
 import { boardFont, FONT_CHOICE_ERROR, isBoardFont, widthScaleForFamily, type BoardFontId } from "@/lib/board-fonts";
 import { MENU_LIMITS } from "@/lib/menu-templates";
 import { boardCanvas, LANDSCAPE_CANVAS, orientationField, orientationOf, PORTRAIT_CANVAS, type BoardOrientation } from "@/lib/board-orientation";
@@ -108,6 +109,12 @@ export type LayoutDocument = {
    * Reset = delete the key. v > 1 is preserved but not applied.
    */
   custom?: LayoutCustom;
+  /**
+   * PAN-38: the board's scrolling ticker (working copy, lib/ticker.ts). Absent on every board that never used it,
+   * which draw and play exactly as before. Never drawn into the board image: the TV shows it in its reserved band
+   * after Publish (menus.ticker).
+   */
+  ticker?: TickerSettings;
 };
 
 export type LayoutFrame = {
@@ -458,8 +465,15 @@ export function parseLayout(input: unknown): { ok: true; value: LayoutDocument }
       ...design,
       ...(custom.value ? { custom: custom.value } : {}),
       ...orientationField(orientationOf(raw)),
+      ...tickerField(raw.ticker),
     },
   };
+}
+
+/** PAN-38: kept only when it is on or has a message (lenient: stored boards always parse; saves are checked on the server). */
+function tickerField(raw: unknown): { ticker?: TickerSettings } {
+  const ticker = documentTicker(raw);
+  return ticker ? { ticker } : {};
 }
 
 function clientId(value: unknown): boolean {

@@ -116,7 +116,7 @@ describe("E6-F5 toast", () => {
     expect(src).toContain('t("classic.savedCreated")');
     const { en } = await import("@/lib/i18n/en");
     const { es } = await import("@/lib/i18n/es");
-    expect(en["classic.savedCreated"]).toBe("Menu board created. It's saved in Menu Boards and Media. Add it to a playlist or a screen when you're ready.");
+    expect(en["classic.savedCreated"]).toBe("Menu board created. It's saved in Digital Boards and Media. Add it to a playlist or a screen when you're ready.");
     for (const key of ["classic.savedUpdated", "classic.savedSent", "classic.savedCreated", "studio.bodyFont", "studio.bodyFontSame", "studio.bodyFontHelp"] as const) {
       expect(es[key]).toBeTruthy();
       expect(es[key]).not.toBe(en[key]);

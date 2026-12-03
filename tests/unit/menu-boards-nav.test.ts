@@ -7,7 +7,7 @@ const active = (path: string) => MAIN_NAV.filter((item) => isMainNavActive(item.
 
 describe("Menu Boards in the main navigation (t248u)", () => {
   it("is a top-level item right after My Screens, pointing at the existing board list route", () => {
-    expect(MAIN_NAV.map((item) => item.label)).toEqual(["My Screens", "Menu Boards", "Content", "Playlists", "Schedules", "Account"]);
+    expect(MAIN_NAV.map((item) => item.label)).toEqual(["My Screens", "Digital Boards", "Content", "Playlists", "Schedules", "Account"]);
     expect(MAIN_NAV[1].href).toBe("/dashboard/media/menus");
     expect(MENU_BOARDS_HREF).toBe("/dashboard/media/menus");
     expect(existsSync("app/dashboard/media/menus/page.tsx")).toBe(true);
@@ -24,7 +24,7 @@ describe("Menu Boards in the main navigation (t248u)", () => {
       "/layout-studio",
     ]) {
       expect(isMenuBoardsPath(path)).toBe(true);
-      expect(active(path)).toEqual(["Menu Boards"]);
+      expect(active(path)).toEqual(["Digital Boards"]);
       expect(isContentPath(path)).toBe(false);
     }
   });
@@ -52,7 +52,7 @@ describe("Menu Boards in the main navigation (t248u)", () => {
   });
 
   it("fits the phone bar with short labels while keeping the full name for screen readers", () => {
-    expect(MAIN_NAV.find((item) => item.label === "Menu Boards")?.short).toBe("Menus");
+    expect(MAIN_NAV.find((item) => item.label === "Digital Boards")?.short).toBe("Boards");
     expect(MAIN_NAV.find((item) => item.label === "My Screens")?.short).toBe("Screens");
     for (const item of MAIN_NAV) expect((item.short ?? item.label).length).toBeLessThanOrEqual(9);
     const shell = readFileSync("components/shell.tsx", "utf8");
@@ -63,7 +63,7 @@ describe("Menu Boards in the main navigation (t248u)", () => {
     expect(shell).toContain('"/dashboard/media/menus": IconGrid');
     for (const item of MAIN_NAV) expect(shell).toContain(`"${item.href}": Icon`);
     expect(readFileSync("components/menu-boards.tsx", "utf8")).toContain('eyebrow={t("mb.eyebrow")}'); // I18N-3
-    expect(en["mb.eyebrow"]).toBe("Menu Boards");
+    expect(en["mb.eyebrow"]).toBe("Digital Boards"); // PAN-38 rename (label only; route unchanged)
   });
 
   it("keeps Brand Kit reachable from the account menu and the phone More sheet, not as a new section", () => {

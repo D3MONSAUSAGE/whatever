@@ -12,6 +12,8 @@ import { seedFreshClassicIfClean, type Brand } from "@/lib/brand-kit";
 import { canAddItem, canAddSection, firstNamelessItem, sectionLimitMessage, menuCounts, moveItem, moveSection, needsName, normalizePrice } from "@/lib/menu-fields";
 import { ItemNotes, MenuLimits, OrderButtons, ProductCard, useOpenItem } from "@/components/menu-item-fields";
 import { DirectImageUpload } from "@/components/direct-image-upload";
+import { TickerFields, TickerFrame, tickerProblem } from "@/components/screen-ticker";
+import { cleanTickerMessage, documentTicker, readTicker, sameTickerSettings, TICKER_DEFAULTS, type TickerSettings } from "@/lib/ticker";
 
 export type ClassicSaved = { id: string; name: string; playlistId: string | null; tickedScreens: number };
 
@@ -22,6 +24,8 @@ export type ClassicDraft = {
   content: MenuContent;
   displayIds: string[];
   imageUrl?: string | null;
+  /** PAN-38: the board's published ticker (menus.ticker). Absent/null = none. */
+  ticker?: TickerSettings | null;
 };
 
 /** QA U1-04c: retries when the preview reports the photo isn't readable yet (503). */
@@ -81,6 +85,14 @@ export function ClassicEditor({
   const latest = useRef({ draft, setDraft });
   latest.current = { draft, setDraft };
   const baseline = useRef({ name: draft.name, template: draft.template, content: draft.content, displayIds: draft.displayIds });
+  // PAN-38 board ticker. Off by default; shown in the preview band before it is saved, published with the board.
+  const ticker: TickerSettings = readTicker(draft.ticker) ?? TICKER_DEFAULTS;
+  const tickerMessage = cleanTickerMessage(ticker.message);
+  const tickerShown: TickerSettings | null = ticker.enabled && tickerMessage ? { ...ticker, message: tickerMessage } : null;
+  const tickerSaved = documentTicker({ ...ticker, message: tickerMessage }) ?? null;
+  const tickerBaseline = useRef<TickerSettings | null>(documentTicker(draft.ticker) ?? null);
+  const tickerChanged = !sameTickerSettings(tickerSaved, tickerBaseline.current);
+  const editTicker = (patch: Partial<TickerSettings>) => setDraft({ ...draft, ticker: { ...ticker, ...patch } });
 
   // Seed a new, still-clean draft when the brand kit arrives after mount, and
   // advance the baseline so Back and the leave guard do not prompt. Existing
@@ -210,7 +222,7 @@ export function ClassicEditor({
 
   function isDirty() {
     const current = { name: draft.name, template: draft.template, content: draft.content, displayIds: draft.displayIds };
-    return hasUnsavedEdits(current, baseline.current);
+    return hasUnsavedEdits(current, baseline.current) || tickerChanged;
   }
   useRegisterStudioLeave(isDirty);
   const confirmDiscard = useConfirmDiscard();
@@ -232,9 +244,17 @@ export function ClassicEditor({
       window.setTimeout(() => document.getElementById(`classic-item-${nameless.section}-${nameless.item}-name`)?.focus(), 0);
       return;
     }
+    const problem = tickerProblem(ticker);
+    if (problem) { setStep("content"); onError(t(problem === "contrast" ? "ticker.lowContrast" : "ticker.needMessage")); return; }
     setBusy(true);
     try {
-      const body = JSON.stringify({ name: draft.name, template: draft.template, content: draft.content, ...(draft.displayIds.length ? { displayIds: draft.displayIds } : {}) });
+      const boardOnly = { name: draft.name, template: draft.template, content: draft.content, displayIds: draft.displayIds };
+      // PAN-38: only the ticker changed on a saved board, so send it alone: the board isn't redrawn and nothing on
+      // the TVs restarts. Otherwise the ticker rides along with the normal save (when it is or was in use).
+      const tickerOnly = Boolean(draft.id) && tickerChanged && !draft.displayIds.length && !hasUnsavedEdits(boardOnly, baseline.current);
+      const tickerPart = tickerChanged || tickerBaseline.current ? { ticker: tickerSaved } : {};
+      const body = tickerOnly ? JSON.stringify({ ticker: tickerSaved })
+        : JSON.stringify({ name: draft.name, template: draft.template, content: draft.content, ...(draft.displayIds.length ? { displayIds: draft.displayIds } : {}), ...tickerPart });
       const res = draft.id
         ? await api<{ id?: string; playlistId?: string | null; published?: boolean }>(`/api/menus/${draft.id}`, { method: "PATCH", body })
         : await api<{ id?: string; playlistId?: string | null; published?: boolean; warning?: string }>("/api/menus", { method: "POST", body });
@@ -255,11 +275,21 @@ export function ClassicEditor({
   const blankItem = () => ({ name: "", price: "", description: "" });
 
   function renderStage(interactive: boolean, testId?: string) {
+    // PAN-38: with the board's ticker on, the preview is the TV: the board is fitted above the reserved band.
+    if (!tickerShown) return renderBoard(interactive, testId, false);
+    return (
+      <TickerFrame ticker={tickerShown} className="preview-frame studio-canvas-stage" style={{ aspectRatio: "16 / 9", position: "relative", background: "#111", borderRadius: 12, overflow: "hidden" }}>
+        {renderBoard(interactive, testId, true)}
+      </TickerFrame>
+    );
+  }
+
+  function renderBoard(interactive: boolean, testId: string | undefined, inBand: boolean) {
     return (
       <div
-        className="preview-frame studio-canvas-stage"
+        className={inBand ? "preview-frame" : "preview-frame studio-canvas-stage"}
         data-testid={testId}
-        style={{ aspectRatio: "16 / 9", position: "relative", background: preview ? "#111" : "#e8edf4", borderRadius: 12, overflow: "hidden" }}
+        style={{ aspectRatio: "16 / 9", position: "relative", background: preview ? "#111" : "#e8edf4", borderRadius: inBand ? 0 : 12, overflow: "hidden" }}
       >
         {preview ? (
           <img src={preview} alt={t("ed.previewAlt")} data-testid={testId ? "menu-preview" : undefined} className="w-full h-full object-contain" />
@@ -357,6 +387,17 @@ export function ClassicEditor({
         </button>
         <label className="grid gap-1"><span className="form-label">{t("ce.footer")}</span>
           <input className="field" value={c.footer} maxLength={MENU_LIMITS.footer} onChange={(e) => update({ ...c, footer: e.target.value })} /></label>
+      </div>
+    </details>
+  );
+
+  const tickerPanel = (
+    <details className="studio-panel" open={Boolean(tickerSaved)} data-testid="tpl-ticker">
+      <summary className="studio-panel-summary">{t("tpl.tickerTitle")}</summary>
+      <div className="grid gap-3">
+        <p className="text-xs text-muted">{t("tpl.tickerLede")}</p>
+        <TickerFields value={ticker} onChange={editTicker} idBase={`classic-ticker-${draft.id ?? "new"}`} />
+        <p className="text-xs text-muted" data-testid="tpl-ticker-note">{t("tpl.tickerNote")}</p>
       </div>
     </details>
   );
@@ -462,6 +503,7 @@ export function ClassicEditor({
         <section className="studio-controls" data-testid="studio-tools">
           <div className={step === "content" ? "studio-pane on" : "studio-pane"} data-step="template">
             {contentPanel}
+            {readOnly ? null : tickerPanel}
           </div>
           {/* Phones keep the Photo step in the stacked column; wider screens show it under the board. */}
           {studioBp === "phone" ? (

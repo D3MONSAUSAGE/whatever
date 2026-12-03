@@ -124,7 +124,7 @@
   var TOKEN_KEY = 'pantalla_display_token';
   var STATE_MS = 10000, PAIR_MS = 3000, RETRY_MS = 5000, LOAD_TIMEOUT_MS = 60000;
   // Must match lib/player-build.ts. A running TV that sees a newer build from the server reloads itself once.
-  var PLAYER_BUILD = '2026-12-02.1';
+  var PLAYER_BUILD = '2026-12-03.1';
   // A slide image that has not answered in this time is skipped (a stalled connection may never error).
   var SLIDE_LOAD_MS = 30000;
   // A video that says it is playing but whose clock never moves is treated as stalled after this.
@@ -412,13 +412,38 @@
     return !!(t && typeof t === 'object' && typeof t.message === 'string' && t.message &&
       tickerColor(t.textColor) && tickerColor(t.backgroundColor));
   }
+  // PAN-38 board ticker: `boardTickers` (board image media id -> ticker) is sent only while the screen's own ticker
+  // is off. The band shows the screen's ticker when it is on, else the ticker of the board on screen right now, else
+  // nothing (full screen). It switches as the playlist moves, together with the slide, without reloading anything.
+  var BOARD_TICKERS_KEY = 'pekko_board_tickers', screenTicker = null, boardTickers = null, shownMediaId = '', tickerSource = '';
+  function saveKey(name, value) {
+    if (value) writeJsonKey(name, value);
+    else { try { window.localStorage.removeItem(name); } catch (eKey) {} }
+  }
+  // From a poll answer. Both are remembered, so they are back right away after a restart or with no internet.
+  function setTickers(screen, boards) {
+    var s = tickerValid(screen) ? screen : null, b = boards && typeof boards === 'object' ? boards : null;
+    if (JSON.stringify(s) !== JSON.stringify(screenTicker)) saveKey(TICKER_KEY, s);
+    if (JSON.stringify(b) !== JSON.stringify(boardTickers)) saveKey(BOARD_TICKERS_KEY, b);
+    screenTicker = s; boardTickers = b;
+    refreshTicker();
+  }
+  // What is on screen now (a slide, a video or a single image). '' = nothing.
+  function noteShown(mediaId) {
+    shownMediaId = mediaId || '';
+    try { refreshTicker(); } catch (eShown) {} // never affects playback
+  }
+  function refreshTicker() {
+    var board = shownMediaId && boardTickers && Object.prototype.hasOwnProperty.call(boardTickers, shownMediaId) ? boardTickers[shownMediaId] : null;
+    if (screenTicker) { tickerSource = 'screen'; setTicker(screenTicker); }
+    else if (tickerValid(board)) { tickerSource = 'board'; setTicker(board); }
+    else { tickerSource = ''; setTicker(null); }
+  }
   function setTicker(t) {
     var key = tickerValid(t) ? [t.message, t.speed, t.pixelsPerSecond, t.textColor, t.backgroundColor, t.heightRatio].join('|') : '';
     if (key === tickerKey) return;
     tickerKey = key;
     tickerData = key ? t : null;
-    if (key) writeJsonKey(TICKER_KEY, t);
-    else { try { window.localStorage.removeItem(TICKER_KEY); } catch (eKey) {} }
     renderTicker();
   }
   function renderTicker() {
@@ -484,7 +509,7 @@
     }
   }
   // Read-only, for support and automated checks.
-  try { window.pekkoTicker = function () { return { on: !!tickerData, message: tickerData ? tickerData.message : '', reservePx: tickerReservePx }; }; } catch (eTk) {}
+  try { window.pekkoTicker = function () { return { on: !!tickerData, message: tickerData ? tickerData.message : '', reservePx: tickerReservePx, source: tickerData ? tickerSource : '', shownMediaId: shownMediaId }; }; } catch (eTk) {}
   function setStatus(text) {
     var s = el('status');
     if (!s) return;
@@ -1064,6 +1089,7 @@
       delete badLevel[itemKey(item)]; // played fine: a later failure starts its back-off from the beginning
       lastTime = v.currentTime || 0;
       pinUrl(item, url);
+      noteShown(item.mediaId);
       showVideo(v);
       slideIndex = index;
       if (typeof versionOrNull === 'number') shownVersion = versionOrNull;
@@ -1166,6 +1192,7 @@
       noteProgress();
       delete badLevel[itemKey(item)]; // shown fine: a later failure starts its back-off from the beginning
       nextItem = nextGoodItem(index);
+      noteShown(item.mediaId);
       swapTo(src, playlist.transition === 'fade');
       // While this slide has a zone video, do not keep a second clip armed.
       buryVideos(zoneVideo(item) ? '' : (nextItem && nextItem.kind === 'video' && !badSkips[itemKey(nextItem)] ? (nextItem.mediaId || '') : ''));
@@ -1520,7 +1547,7 @@
   function startPairing() {
     var g = enter('pairing');
     hideOrientHint();
-    try { setTicker(null); } catch (eTicker) {}
+    try { shownMediaId = ''; setTickers(null, null); } catch (eTicker) {}
     stopPlaylist();
     stableSrc = {};
     badSkips = {};
@@ -1614,7 +1641,7 @@
         }
         if (data.layoutStudio === false) dropZoneCompositions();
         displayVertical = data.displayOrientation === 'portrait';
-        try { setTicker(data.ticker || null); } catch (eTicker) {} // never affects playback
+        try { setTickers(data.ticker || null, data.boardTickers || null); } catch (eTicker) {} // never affects playback
         if (!data.unchanged) { rememberState(data); apply(data); }
         checkStuck();
         maybeUpdatePlayer(data.playerBuild);
@@ -1644,6 +1671,7 @@
     stopPlaylist();
     if (!d.url) {
       preloadImg = null; loadingVersion = null;
+      noteShown('');
       clearImages();
       showScreen('empty');
       shownVersion = d.version;
@@ -1661,6 +1689,7 @@
       clearTimeout(giveUp);
       if (preloadImg !== img) return;
       preloadImg = null; loadingVersion = null;
+      noteShown(d.mediaId);
       swapTo(src);
       shownVersion = v;
       clearReportedError();
@@ -1821,7 +1850,7 @@
   if (layoutFixtureOn()) startLayoutFixture();
   else if (getToken()) {
     // The last ticker this TV was sent, so it is back right away after a restart or with no internet.
-    try { setTicker(readJsonKey(TICKER_KEY)); } catch (eSaved) {}
+    try { setTickers(readJsonKey(TICKER_KEY), readJsonKey(BOARD_TICKERS_KEY)); } catch (eSaved) {}
     startPlayback();
   }
   else startPairing();

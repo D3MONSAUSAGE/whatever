@@ -101,7 +101,7 @@ describe("PAN-37 player and API wiring", () => {
   const player = readFileSync("public/player.html", "utf8");
   it("player reads ticker from every 200 poll and reserves the band", () => {
     expect(player).toContain(`var PLAYER_BUILD = '${PLAYER_BUILD}'`);
-    expect(player).toContain("setTicker(data.ticker || null)");
+    expect(player).toContain("setTickers(data.ticker || null, data.boardTickers || null)"); // PAN-38: plus the board tickers
     expect(player).toMatch(/sh = \(window\.innerHeight \|\| 720\) - tickerReservePx/);
     expect(player).toContain("unit.textContent = tickerData.message");
     expect(player).not.toContain("innerHTML = tickerData");

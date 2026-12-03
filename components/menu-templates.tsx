@@ -50,6 +50,8 @@ import { CustomizeLook, type HeadingScope } from "@/components/menu-customize";
 import { boardSvgWithReport } from "@/lib/layout-studio";
 import type { Brand } from "@/lib/brand-kit";
 import { moveItem, splitLastItems, withItemPhoto } from "@/lib/menu-item-photos";
+import { TickerFields, TickerFrame, tickerProblem } from "@/components/screen-ticker";
+import { cleanTickerMessage, documentTicker, readTicker, sameTickerSettings, TICKER_DEFAULTS, type TickerSettings } from "@/lib/ticker";
 
 const FONT_CSS = fontFaceCss();
 
@@ -441,6 +443,13 @@ export function BoardView({ engine, doc, classic, art, brand, label, className =
   );
 }
 
+/** What a classic save sends (name, template, content), to tell a ticker-only change apart. Null if it doesn't parse. */
+function classicKeyOf(working: LayoutDocument, cls: ClassicSettings, name: string): string | null {
+  const { template, content } = toClassic(working, cls);
+  const parsed = parseMenuContent(content);
+  return parsed.ok ? JSON.stringify({ name, template, content: classicSaveContent(parsed.value) }) : null;
+}
+
 export type GuestEditorHooks = {
   /** Photos and logos kept in this browser, as library files with blob: URLs. */
   library: AccountLibraryFile[];
@@ -460,7 +469,7 @@ export type GuestEditorHooks = {
 
 export function TemplateEditor({
   menuId: initialMenuId, name: initialName, document: initialDoc, displays, brand, preview = false, onClose, onAdvanced, onSaved, onSplit,
-  unified = false, classic: initialClassic = null, onNewBoard, fixtureLibrary, board = null, guest = null, initialStep = 0,
+  unified = false, classic: initialClassic = null, onNewBoard, fixtureLibrary, board = null, guest = null, initialStep = 0, savedTicker = null,
 }: {
   menuId: string | null;
   name: string;
@@ -491,6 +500,8 @@ export function TemplateEditor({
   guest?: GuestEditorHooks | null;
   /** The step to open on (the homepage demo hands over on the Menu step). */
   initialStep?: Step;
+  /** PAN-38: the board's published ticker (menus.ticker). A template/layout board's working copy is document.ticker. */
+  savedTicker?: TickerSettings | null;
 }) {
   const { locale, t } = useLocale();
   const peek = usePeekWeb();
@@ -511,6 +522,24 @@ export function TemplateEditor({
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const locked = lockedPublishRows(board, displays);
   const [published, setPublished] = useState(false);
+  // PAN-38 board ticker: the working copy (template/layout boards keep it in the document; classic boards only have
+  // the published one). Off by default, so a board that never used it saves and plays exactly as before.
+  const [ticker, setTickerDraft] = useState<TickerSettings>(() => readTicker(initialDoc.ticker ?? savedTicker) ?? TICKER_DEFAULTS);
+  const tickerMessage = cleanTickerMessage(ticker.message);
+  const tickerShown: TickerSettings | null = ticker.enabled && tickerMessage ? { ...ticker, message: tickerMessage } : null;
+  const tickerSaved = documentTicker({ ...ticker, message: tickerMessage }) ?? null;
+  function editTicker(p: Partial<TickerSettings>) { setTickerDraft((current) => ({ ...current, ...p })); setDirty(true); }
+  /** The board document as saved: with the ticker when it is in use, without the key otherwise. */
+  function withTicker(d: LayoutDocument): LayoutDocument {
+    const { ticker: _old, ...rest } = d;
+    return tickerSaved ? { ...rest, ticker: tickerSaved } : rest;
+  }
+  // Classic boards: what was last saved, so a change to the ticker alone is sent on its own (no re-render).
+  const classicSavedKey = useRef<string | null>(null);
+  const initialClassicKey = useRef<string | null>(null);
+  const [initialKey] = useState(() => (initialMenuId && initialClassic ? classicKeyOf(initialDoc, initialClassic, initialName || initialDoc.title || t("tpl.untitled")) : null));
+  initialClassicKey.current = initialKey;
+  const classicSavedTicker = useRef<TickerSettings | null>(readTicker(savedTicker));
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   useRegisterStudioLeave(() => dirtyRef.current);
@@ -738,8 +767,10 @@ export function TemplateEditor({
   async function save(mode: "draft" | "publish", override?: LayoutDocument, displayIds: string[] = []) {
     if (guest) { guest.onSave(); return null; }
     if (preview) { toast.show(t("tpl.previewOnly")); return null; }
+    const problem = tickerProblem(ticker);
+    if (problem) { toast.show(t(problem === "contrast" ? "ticker.lowContrast" : "ticker.needMessage"), true); return null; }
     if (engine === "classic" && classic) return saveClassic(override ?? doc, displayIds);
-    const parsed = parseLayout(override ?? doc);
+    const parsed = parseLayout(withTicker(override ?? doc));
     if (!parsed.ok) { toast.show(parsed.error, true); return null; }
     setBusy(mode);
     try {
@@ -764,13 +795,22 @@ export function TemplateEditor({
     if (!parsed.ok) { toast.show(parsed.error, true); return null; }
     setBusy("publish");
     try {
-      const body = JSON.stringify({ name, template, content: classicSaveContent(parsed.value), ...(displayIds.length ? { displayIds } : {}) });
+      const key = JSON.stringify({ name, template, content: classicSaveContent(parsed.value) });
+      if (classicSavedKey.current === null && menuId) classicSavedKey.current = initialClassicKey.current;
+      const tickerChanged = !sameTickerSettings(tickerSaved, classicSavedTicker.current);
+      const tickerPart = tickerChanged || classicSavedTicker.current ? { ticker: tickerSaved } : {};
+      // PAN-38: only the ticker changed on a saved board: send it alone, so the board isn't redrawn or restarted.
+      const tickerOnly = Boolean(menuId) && tickerChanged && !displayIds.length && key === classicSavedKey.current;
+      const body = tickerOnly ? JSON.stringify({ ticker: tickerSaved })
+        : JSON.stringify({ name, template, content: classicSaveContent(parsed.value), ...(displayIds.length ? { displayIds } : {}), ...tickerPart });
       const res = menuId
         ? await api<{ id?: string }>(`/api/menus/${menuId}`, { method: "PATCH", body })
         : await api<{ id?: string }>("/api/menus", { method: "POST", body });
       const id = res.id ?? menuId;
       setMenuId(id);
       setDirty(false);
+      classicSavedKey.current = key;
+      classicSavedTicker.current = tickerSaved;
       onSaved?.();
       return id;
     } catch (err) {
@@ -962,7 +1002,10 @@ export function TemplateEditor({
       <div className="tpl-grid">
         <div className={`tpl-preview${orientationOf(doc) === "portrait" ? " is-portrait" : ""}`} data-testid="tpl-preview">
           <p className="text-xs text-muted mb-2 flex justify-between gap-2"><span>{previewVideo ? t("tpl.previewCapVideo") : t("tpl.previewCap")}</span><span data-testid="tpl-canvas-size">{orientationOf(doc) === "portrait" ? "1080 × 1920" : "1920 × 1080"}</span></p>
-          <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className="tpl-tv" label={t("tpl.previewAria", { name })} video={previewVideo} hits={boardHits} onHit={onPreviewHit} photoDrag={photoDrag} />
+          {/* PAN-38: with the board's ticker on, the preview shows the TV's reserved band and fits the board above it. */}
+          <TickerFrame ticker={tickerShown} className={`tpl-board ${orientationOf(doc) === "portrait" ? "is-portrait " : ""}tpl-tv`}>
+            <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo} hits={boardHits} onHit={onPreviewHit} photoDrag={photoDrag} />
+          </TickerFrame>
           {orientationOf(doc) === "portrait" ? (
             <button type="button" className="btn btn-quiet min-h-9 tpl-expand-preview mt-2" data-testid="tpl-expand-preview" onClick={() => setPreviewExpanded(true)}>{t("tpl.expandPreview")}</button>
           ) : null}
@@ -1257,6 +1300,16 @@ export function TemplateEditor({
                   )}
                 </>
               )}
+              {guest ? null : (
+                <div className="grid gap-3 pt-3 border-t border-line" data-testid="tpl-ticker">
+                  <div>
+                    <h4 className="font-semibold">{t("tpl.tickerTitle")}</h4>
+                    <p className="text-xs text-muted mt-1">{t("tpl.tickerLede")}</p>
+                  </div>
+                  <TickerFields value={ticker} onChange={editTicker} idBase="tpl-ticker" />
+                  <p className="text-xs text-muted" data-testid="tpl-ticker-note">{t("tpl.tickerNote")}</p>
+                </div>
+              )}
             </div>
           ) : null}
 
@@ -1388,8 +1441,10 @@ export function TemplateEditor({
         <Dialog label={t("tpl.previewAria", { name })} onClose={() => setPreviewExpanded(false)} variant="center" tone="dark" testId="tpl-preview-overlay" className="tpl-preview-overlay">
           <div className="tpl-preview-overlay-inner">
             <button type="button" className="btn btn-quiet bg-white min-h-10" data-testid="tpl-preview-close" onClick={() => setPreviewExpanded(false)}>{t("tpl.closePreview")}</button>
-            <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className="tpl-tv" label={t("tpl.previewAria", { name })} video={previewVideo}
-              photoDrag={photoDrag ? { ...photoDrag, onTap: undefined } : null} />
+            <TickerFrame ticker={tickerShown} className="tpl-board is-portrait tpl-tv">
+              <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo}
+                photoDrag={photoDrag ? { ...photoDrag, onTap: undefined } : null} />
+            </TickerFrame>
           </div>
         </Dialog>
       ) : null}

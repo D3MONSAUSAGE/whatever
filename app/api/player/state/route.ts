@@ -11,7 +11,8 @@ import { expandPresentationRows } from "@/lib/server/presentation-groups";
 import { attachLayoutCompositions } from "@/lib/server/layout-player";
 import { layoutStudioEnabled } from "@/lib/layout-studio";
 import { isReadyMediaStatus } from "@/lib/media-ready";
-import { playerTicker, type PlayerTicker } from "@/lib/ticker";
+import { playerTicker, type PlayerBoardTickers, type PlayerTicker } from "@/lib/ticker";
+import { boardTickersFor } from "@/lib/server/ticker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,12 +33,12 @@ function pollFor(mode: "auto" | "manual" | null, commands: { seq: number }[]): n
   return playerPollMs();
 }
 
-async function displaySync(displayId: string): Promise<{ confirmedVersion: unknown; confirmedAt: unknown; orientation?: "landscape" | "portrait"; ticker?: unknown }> {
-  // 0042 (PAN-37): also the scrolling ticker settings.
-  const withTicker = await db().from("displays").select("confirmed_version, confirmed_at, acknowledged_at, orientation, ticker").eq("id", displayId).maybeSingle();
+async function displaySync(displayId: string): Promise<{ confirmedVersion: unknown; confirmedAt: unknown; orientation?: "landscape" | "portrait"; ticker?: unknown; accountId?: string }> {
+  // 0042 (PAN-37): also the scrolling ticker settings (and, PAN-38, the account for its boards' tickers).
+  const withTicker = await db().from("displays").select("confirmed_version, confirmed_at, acknowledged_at, orientation, ticker, account_id").eq("id", displayId).maybeSingle();
   if (!withTicker.error && withTicker.data) {
     const d = withTicker.data;
-    return { confirmedVersion: d.confirmed_version, confirmedAt: d.acknowledged_at || d.confirmed_at, orientation: d.orientation === "portrait" ? "portrait" : "landscape", ticker: d.ticker };
+    return { confirmedVersion: d.confirmed_version, confirmedAt: d.acknowledged_at || d.confirmed_at, orientation: d.orientation === "portrait" ? "portrait" : "landscape", ticker: d.ticker, accountId: d.account_id ? String(d.account_id) : undefined };
   }
   // 0037: also the screen's configured orientation (setup guidance on the TV only).
   const withOrientation = await db().from("displays").select("confirmed_version, confirmed_at, acknowledged_at, orientation").eq("id", displayId).maybeSingle();
@@ -136,6 +137,7 @@ export async function GET(req: Request) {
     playerBuild: string;
     displayOrientation?: "landscape" | "portrait";
     ticker?: PlayerTicker;
+    boardTickers?: PlayerBoardTickers;
   } = {
     pollMs: pollFor(modeHint, commands),
     commands,
@@ -152,6 +154,13 @@ export async function GET(req: Request) {
   // ticker-off payloads stay byte-identical. It is not part of the content version: the TV applies it in place.
   const ticker = playerTicker(sync.ticker);
   if (ticker) extra.ticker = ticker;
+  // Additive (PAN-38, 0043): the published tickers of this account's boards, keyed by board image media id. The TV
+  // shows one only while that board is on screen, and only when the screen's own ticker is off (so it is not sent then).
+  // Absent when no board has one on: payloads stay byte-identical. Not part of the content version either.
+  if (!ticker && sync.accountId) {
+    const boards = await boardTickersFor(sync.accountId);
+    if (boards) extra.boardTickers = boards;
+  }
   if (schedule.kind === "on" && schedule.nextTransitionAt) extra.nextTransitionAt = schedule.nextTransitionAt;
   const overrideId = schedule.kind === "on" ? schedule.overridePlaylistId : null;
 

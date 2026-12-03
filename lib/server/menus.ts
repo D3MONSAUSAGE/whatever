@@ -4,6 +4,7 @@ import { isUuid } from "./crypto";
 import { pngSize } from "@/lib/board-orientation";
 import { normalizePlaylistName } from "./validate";
 import { renderMenuPng } from "./menu-render";
+import { readMenuTickers } from "./ticker";
 import { artFor, checkArtMedia } from "./brand";
 import { isMenuTemplate, parseMenuContent, type MenuContent, type MenuTemplate } from "@/lib/menu-templates";
 
@@ -101,6 +102,8 @@ export async function menuView(accountId: string, rows: MenuRow[]) {
     for (const m of media.data ?? []) paths.set(String(m.id), String(m.storage_path));
   }
   const urls = await signedUrls([...paths.values()]);
+  // PAN-38 (0043): each board's published ticker, or null. Read separately so a missing column never breaks the list.
+  const tickers = await readMenuTickers(accountId, rows.map((r) => String(r.id)));
   return rows.map((r) => {
     const mediaId = r.media_id ? String(r.media_id) : "";
     const path = mediaId ? paths.get(mediaId) : undefined;
@@ -114,6 +117,7 @@ export async function menuView(accountId: string, rows: MenuRow[]) {
     imageUrl: path ? urls.get(path) ?? null : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    ticker: tickers.get(String(r.id)) ?? null,
   };
   });
 }
