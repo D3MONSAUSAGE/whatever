@@ -93,4 +93,38 @@ describe("PAN-38 rename: Digital Boards (labels only)", () => {
     const boards = readFileSync("components/menu-boards.tsx", "utf8");
     expect(boards).toContain("ticker: menu.ticker ?? null");
   });
+
+  it("a poll answer without boardTickers clears the board map and its saved copy (no stale cache)", () => {
+    const player = readFileSync("public/player.html", "utf8");
+    const start = player.indexOf("function saveKey(name, value)");
+    const end = player.indexOf("// What is on screen now");
+    const block = player.slice(start, end) + "\n" + player.slice(player.indexOf("function tickerColor"), player.indexOf("// PAN-38 board ticker: `boardTickers`"));
+    const storage = new Map<string, string>();
+    const calls: string[] = [];
+    const run = new Function("window", "writeJsonKey", "refreshTicker", "calls",
+      `var TICKER_KEY='pekko_ticker', BOARD_TICKERS_KEY='pekko_board_tickers', screenTicker=null, boardTickers=null;
+       ${block}
+       return { poll: function (d) { setTickers(d.ticker || null, d.boardTickers || null); }, state: function () { return { screenTicker: screenTicker, boardTickers: boardTickers }; } };`);
+    const api = run(
+      { localStorage: { removeItem: (k: string) => { storage.delete(k); } } },
+      (k: string, v: unknown) => { storage.set(k, JSON.stringify(v)); },
+      () => { calls.push("refresh"); },
+      calls,
+    ) as { poll: (d: Record<string, unknown>) => void; state: () => { screenTicker: unknown; boardTickers: Record<string, unknown> | null } };
+    const board = { message: "Two tacos $5", speed: "normal", textColor: "#ffffff", backgroundColor: "#000000" };
+    api.poll({ boardTickers: { m1: board } });
+    expect(Object.keys(api.state().boardTickers ?? {})).toEqual(["m1"]);
+    expect(storage.has("pekko_board_tickers")).toBe(true);
+    // The next answer has no boardTickers (the board's ticker was turned off): map and saved copy are gone.
+    api.poll({});
+    expect(api.state().boardTickers).toBeNull();
+    expect(storage.has("pekko_board_tickers")).toBe(false);
+    // The same for the screen's own ticker.
+    api.poll({ ticker: board });
+    expect(storage.has("pekko_ticker")).toBe(true);
+    api.poll({});
+    expect(api.state().screenTicker).toBeNull();
+    expect(storage.has("pekko_ticker")).toBe(false);
+    expect(calls.length).toBe(4); // every answer refreshes the band
+  });
 });

@@ -162,7 +162,11 @@ contrast ≥ 3 when on) and the same five 400 `code`s as §2–3.
   - Together with `name`/`content`/`displayIds`: the existing save runs first; the ticker is written after it succeeds.
   - 400 with the §3 codes; 503 `"The ticker isn't available yet..."` when only `ticker` is sent and 0043 isn't applied.
 - `POST /api/layout-studio` (web editor): `document.ticker` is validated (400 + code). `mode: "draft"` stores only the
-  working copy. `mode: "publish"` also writes `menus.ticker`. When the **only** difference from what is already on the
+  working copy. `mode: "publish"` also writes `menus.ticker`.
+  **A missing `document.ticker` key keeps the stored ticker** (a publish keeps the published one, a draft keeps the
+  working copy), so a client that doesn't know about the ticker never clears it. Only an explicit `"ticker": null`
+  (remove it) or `"ticker": { "enabled": false, ... }` (off, message kept) changes it. `parseLayout` still passes the key
+  through unchanged; the carry-over happens in the save, before parsing. When the **only** difference from what is already on the
   screens is the ticker, the board image is left alone and the answer carries `tickerOnly: true` (additive).
 - `POST /api/displays/publish`, `PATCH /api/displays/:id`, screen groups: unchanged.
 
@@ -188,6 +192,11 @@ So in a playlist, the band appears with the board's slide and goes away when the
 a board without a ticker (unless the screen's own ticker is on). Switching only re-fits the picture above or into the
 band; nothing is reloaded and a playing video keeps its position. Same reserved band, sizes and overscan padding as §4.
 The TV remembers the last `boardTickers` locally, like the screen ticker.
+
+**Absent means none.** Every 200 poll answer replaces what the TV knows: an answer without `boardTickers` (or without
+`ticker`) means "no board tickers" ("no screen ticker"). The TV drops the in-memory map **and** its saved copy and
+re-draws the band at once, so a ticker that was turned off never comes back from a stale cache. The saved copy is used
+only while the TV can't reach the server (restart with no internet) and is replaced by the first answer that arrives.
 
 ### 6.5 What the Flutter app needs
 

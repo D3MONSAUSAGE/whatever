@@ -102,10 +102,43 @@ describe("template/layout boards", () => {
     expect(JSON.stringify(store.playlist_items)).toBe(items);
     expect(menu(id).ticker).toMatchObject(TICKER);
     // Turning it off is ticker-only as well.
-    const off = await save("publish", id, sampleLayout("two-column"));
+    const off = await save("publish", id, withTicker(sampleLayout("two-column"), null));
     expect(off.body.tickerOnly).toBe(true);
     expect(menu(id).ticker ?? null).toBeNull();
     expect(menu(id).media_id).toBe(media);
+  });
+
+  it("a publish that leaves the ticker key out keeps the stored ticker; only null or {enabled:false} change it", async () => {
+    const first = await save("publish", null, withTicker(sampleLayout("two-column")));
+    const id = first.body.menuId;
+    const stamp = (menu(id).ticker as { updatedAt: string }).updatedAt;
+    // Same board, key missing (an older client): nothing changes.
+    const same = await save("publish", id, sampleLayout("two-column"));
+    expect(same.status).toBe(200);
+    expect(menu(id).ticker).toMatchObject(TICKER);
+    expect((menu(id).ticker as { updatedAt: string }).updatedAt).toBe(stamp);
+    expect((menu(id).content as Record<string, unknown>).ticker).toEqual(TICKER);
+    // A real board edit with the key missing re-renders but still keeps the ticker.
+    const edit = await save("publish", id, { ...sampleLayout("two-column"), title: "Edited by an older client" });
+    expect(edit.status).toBe(200);
+    expect(edit.body.tickerOnly).toBeUndefined();
+    expect(menu(id).ticker).toMatchObject(TICKER);
+    expect((menu(id).content as Record<string, unknown>).ticker).toEqual(TICKER);
+    // A draft with the key missing keeps the working copy too, and never touches the published one.
+    expect((await save("draft", id, sampleLayout("two-column"))).status).toBe(200);
+    expect((menu(id).content as Record<string, unknown>).ticker).toEqual(TICKER);
+    expect(menu(id).ticker).toMatchObject(TICKER);
+    // Explicit {enabled:false} turns it off and keeps the message.
+    const off = await save("publish", id, withTicker({ ...sampleLayout("two-column"), title: "Edited by an older client" }, { ...TICKER, enabled: false }));
+    expect(off.status).toBe(200);
+    expect(menu(id).ticker).toMatchObject({ enabled: false, message: TICKER.message });
+    // Explicit null clears it.
+    expect((await save("publish", id, withTicker({ ...sampleLayout("two-column"), title: "Edited by an older client" }, null))).status).toBe(200);
+    expect(menu(id).ticker ?? null).toBeNull();
+    // With nothing stored, a missing key stays missing.
+    expect((await save("publish", id, { ...sampleLayout("two-column"), title: "Edited by an older client" })).status).toBe(200);
+    expect(menu(id).ticker ?? null).toBeNull();
+    expect(menu(id).content).not.toHaveProperty("ticker");
   });
 
   it("a board edit together with a ticker change publishes normally (new image)", async () => {

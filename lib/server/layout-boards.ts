@@ -163,6 +163,13 @@ export async function saveLayoutForAccount(accountId: string, body: {
   const document = body.document && typeof body.document === "object" && !Array.isArray(body.document)
     ? { ...(body.document as Record<string, unknown>), orientation: orientation.orientation }
     : body.document;
+  // PAN-38 (Gother note): a client that leaves the `ticker` key out has not said anything about it, so the stored
+  // ticker stays: a publish keeps the published one (menus.ticker), a draft keeps the working copy. Only an explicit
+  // `ticker: null` or `{enabled:false}` changes it. The key is carried over before parseLayout, which stays as is.
+  if (menuId && document && typeof document === "object" && !Array.isArray(document) && !Object.prototype.hasOwnProperty.call(document, "ticker")) {
+    const carried = body.mode === "publish" && publishedTicker !== undefined ? publishedTicker : (() => { const w = parseLayout(storedContent); return w.ok ? w.value.ticker ?? null : null; })();
+    if (carried) (document as Record<string, unknown>).ticker = carried;
+  }
   // PAN-38: publishing a change to the ticker only (the rest of the board is exactly what is already on the screens)
   // writes the ticker and the working copy, and leaves the board image alone: no re-render, no image swap, no content
   // version bump, so nothing playing restarts. Any other change (or no change at all) publishes as before.
@@ -245,7 +252,7 @@ export async function saveLayoutForAccount(accountId: string, body: {
   if (!saved.ok) return { status: 400 as const, error: saved.error };
   // PAN-38: Publish also publishes the board's ticker (a draft never does). Skipped when neither side has one, and
   // when 0043 is missing, so boards without a ticker publish exactly as before.
-  if (body.mode === "publish" && menuId && publishedTicker !== undefined && (saved.document.ticker || publishedTicker)) {
+  if (body.mode === "publish" && menuId && publishedTicker !== undefined && (saved.document.ticker || publishedTicker) && !sameTickerSettings(saved.document.ticker, publishedTicker)) {
     await writeMenuTicker(accountId, menuId, saved.document.ticker ?? null);
   } else if (body.mode === "publish" && menuId && publishedTicker === undefined && !body.menuId && saved.document.ticker) {
     // A new board: its row was just created, so the column state is unknown until we try (0043 missing = no-op).
