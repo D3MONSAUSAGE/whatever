@@ -1,4 +1,6 @@
 import { layoutStudioEnabled, parseLayout, playerComposition, type PlayerComposition } from "@/lib/layout-studio";
+import { drawnAs } from "@/lib/board-canvas";
+import { isTickerCanvasSize } from "@/lib/board-orientation";
 import { BUCKET, db } from "@/lib/server/supabase";
 import { isReadyMediaStatus } from "@/lib/media-ready";
 
@@ -40,6 +42,11 @@ export async function attachLayoutCompositions(items: Item[]): Promise<void> {
       .select("id, account_id, storage_path, kind, processing_status")
       .in("id", wanted.map((row) => row.videoId));
     if (media.error || !media.data) return;
+    // PAN-40: the video zone is placed on the canvas the board image was really drawn on (its recorded pixel size), not on
+    // what the working copy would draw next, so a ticker change that hasn't been published can't move the zone.
+    const stills = await db().from("media").select("id, width, height").in("id", wanted.map((row) => row.item.mediaId));
+    const drawnWide = new Map<string, boolean>();
+    for (const still of stills.error ? [] : stills.data ?? []) drawnWide.set(String(still.id), isTickerCanvasSize(Number(still.width), Number(still.height)));
     const files = new Map(media.data.map((file) => [String(file.id), file]));
     const paths = wanted.map((row) => {
       const file = files.get(row.videoId);
@@ -58,7 +65,7 @@ export async function attachLayoutCompositions(items: Item[]): Promise<void> {
       if (!url) continue;
       const parsed = parseLayout(row.content);
       if (!parsed.ok) continue;
-      const composition = playerComposition(parsed.value, row.item.url, url);
+      const composition = playerComposition(drawnAs(parsed.value, drawnWide.get(row.item.mediaId) === true), row.item.url, url);
       if (composition) row.item.composition = composition;
     }
   } catch {

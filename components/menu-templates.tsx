@@ -27,7 +27,8 @@ import { ZoneVideo } from "@/components/zone-video";
 import { BOARD_FONTS, isBoardFont } from "@/lib/board-fonts";
 import { ColorField } from "@/components/color-field";
 import { menuSvg } from "@/lib/menu-classic-svg";
-import { boardCanvas, orientationOf, type BoardOrientation } from "@/lib/board-orientation";
+import { orientationOf, type BoardOrientation } from "@/lib/board-orientation";
+import { docCanvas, usesTickerCanvas } from "@/lib/board-canvas";
 import { parseMenuContent, sampleMenu } from "@/lib/menu-templates";
 import { seedClassicMenu } from "@/lib/brand-kit";
 import { blobToBase64, prepareVideo, uploadToSignedUrl } from "@/lib/prepare-video";
@@ -397,7 +398,7 @@ export function BoardView({ engine, doc, classic, art, brand, label, className =
   photoDrag?: PhotoDrag | null;
 }) {
   const t = useT();
-  const canvas = boardCanvas(orientationOf(doc));
+  const canvas = docCanvas(doc);
   const svg = useMemo(() => {
     if (engine === "classic" && classic) {
       const { template, content } = toClassic(doc, classic);
@@ -407,7 +408,7 @@ export function BoardView({ engine, doc, classic, art, brand, label, className =
     return designSvgWithReport(doc, { imageHref: art.imageHref, logoHref: art.logoHref, itemImages: art.itemImages, ...(art.imageSize ? { imageSize: art.imageSize } : {}) }).svg;
   }, [engine, doc, classic, art.imageHref, art.logoHref, art.itemImages, art.imageSize, brand]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className={`tpl-board ${orientationOf(doc) === "portrait" ? "is-portrait " : ""}${className}`} data-orientation={orientationOf(doc)} role={label && !hits?.length && !photoDrag ? "img" : undefined} aria-label={label && !hits?.length && !photoDrag ? label : undefined}>
+    <div className={`tpl-board ${orientationOf(doc) === "portrait" ? "is-portrait " : ""}${className}`} data-orientation={orientationOf(doc)} data-canvas={`${canvas.width}x${canvas.height}`} style={usesTickerCanvas(doc) ? { aspectRatio: `${canvas.width} / ${canvas.height}`, width: "100%" } : undefined} role={label && !hits?.length && !photoDrag ? "img" : undefined} aria-label={label && !hits?.length && !photoDrag ? label : undefined}>
       <div className="tpl-board-svg" aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />
       {video ? (
         <ZoneVideo
@@ -612,6 +613,10 @@ export function TemplateEditor({
   const sizeNow = imageSize && imageSize.src === photoSrc ? imageSize : null;
   const imageSizeMemo = useMemo(() => (sizeNow ? { w: sizeNow.w, h: sizeNow.h } : null), [sizeNow?.w, sizeNow?.h]); // eslint-disable-line react-hooks/exhaustive-deps
   const art: Art = { imageHref: urlFor(doc.imageMediaId), logoHref: urlFor(logoId), itemImages, imageSize: imageSizeMemo };
+  // PAN-40: with the ticker on, a template board is drawn on the shape of the area above the TV's band (fills the
+  // screen edge to edge), exactly as the server draws the published image. Same document otherwise.
+  const tickerCanvasOn = engine === "design" && Boolean(tickerShown);
+  const viewDoc = useMemo<LayoutDocument>(() => (tickerCanvasOn && tickerShown ? { ...doc, ticker: tickerShown } : doc), [doc, tickerCanvasOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [czOpen, setCzOpen] = useState(false);
   const [czScope, setCzScope] = useState<HeadingScope>("all");
   // Guided customization: overflow the owner's size changes add (never an existing board's own fit), and the
@@ -619,10 +624,10 @@ export function TemplateEditor({
   const czOverflow = useMemo(() => (engine === "classic" ? [] : customOverflow(doc)), [engine, doc]);
   const czSafe = useMemo(() => (czOverflow.length ? safeResetPaths(doc) : null), [czOverflow, doc]);
   const fit: Fit = useMemo(() => {
-    if (engine === "design") { const r = designSvgWithReport(doc, art).report; return { dropped: r.dropped, scale: r.scale, hiddenSections: 0, clipped: [], photosSuppressed: r.photosSuppressed, ...(r.itemPhotos ? { itemPhotos: r.itemPhotos } : {}) }; }
+    if (engine === "design") { const r = designSvgWithReport(viewDoc, art).report; return { dropped: r.dropped, scale: r.scale, hiddenSections: 0, clipped: [], photosSuppressed: r.photosSuppressed, ...(r.itemPhotos ? { itemPhotos: r.itemPhotos } : {}) }; }
     if (engine === "layout") { const r = layoutReport(doc, art); return { dropped: r.hiddenItems, scale: 1, hiddenSections: r.hiddenSections, clipped: r.clipped }; }
     return { dropped: 0, scale: 1, hiddenSections: 0, clipped: [] };
-  }, [engine, doc, art.imageHref, art.logoHref, itemImages]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, doc, viewDoc, art.imageHref, art.logoHref, itemImages]); // eslint-disable-line react-hooks/exhaustive-deps
   const [photoFor, setPhotoFor] = useState<{ si: number; ii: number } | null>(null);
   function setItemPhoto(si: number, ii: number, imageMediaId: string | null) {
     update({ ...doc, sections: withItemPhoto(doc.sections, si, ii, imageMediaId) });
@@ -884,8 +889,8 @@ export function TemplateEditor({
   const noMediaSelected = !doc.imageMediaId && !doc.videoMediaId && !(isDesign && doc.stockPhoto);
   const activeVideoId = supportsVideo ? doc.videoMediaId : null;
   const activePhotoId = activeVideoId ? null : doc.imageMediaId;
-  const previewVideo = engine === "classic" ? null : videoPreview(doc, library, art.imageHref);
-  const regions = useMemo(() => (engine === "classic" || step !== 3 ? [] : boardSvgWithReport(doc).report.regions), [engine, step, doc]);
+  const previewVideo = engine === "classic" ? null : videoPreview(viewDoc, library, art.imageHref);
+  const regions = useMemo(() => (engine === "classic" || step !== 3 ? [] : boardSvgWithReport(viewDoc).report.regions), [engine, step, viewDoc]);
   const previewHits = engine === "classic" ? [] : step === 3 ? regions.map((region) => {
     const target = region.target;
     const label = target.kind === "featuredMedia" ? t("cz.hitMedia")
@@ -894,7 +899,7 @@ export function TemplateEditor({
           : target.kind === "sectionHeading" ? t("cz.hitSection", { name: doc.sections[target.sectionIndex]?.name || t("cz.headingUntitled", { n: target.sectionIndex + 1 }) })
             : t("cz.hitItem", { name: doc.sections[target.sectionIndex]?.items[target.itemIndex]?.name || t("tpl.item") });
     return { id: region.id.replace(/[^A-Za-z0-9_-]/g, "-"), box: region.box, label, region: true, target };
-  }) : mediaHits(doc).map((hit) => ({
+  }) : mediaHits(viewDoc).map((hit) => ({
     id: hit.id,
     box: hit.box,
     label: hit.id === "video" ? t("tpl.editVideoArea") : t("tpl.editPhotoArea"),
@@ -1003,8 +1008,8 @@ export function TemplateEditor({
         <div className={`tpl-preview${orientationOf(doc) === "portrait" ? " is-portrait" : ""}`} data-testid="tpl-preview">
           <p className="text-xs text-muted mb-2 flex justify-between gap-2"><span>{previewVideo ? t("tpl.previewCapVideo") : t("tpl.previewCap")}</span><span data-testid="tpl-canvas-size">{orientationOf(doc) === "portrait" ? "1080 × 1920" : "1920 × 1080"}</span></p>
           {/* PAN-38: with the board's ticker on, the preview shows the TV's reserved band and fits the board above it. */}
-          <TickerFrame ticker={tickerShown} className={`tpl-board ${orientationOf(doc) === "portrait" ? "is-portrait " : ""}tpl-tv`}>
-            <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo} hits={boardHits} onHit={onPreviewHit} photoDrag={photoDrag} />
+          <TickerFrame ticker={tickerShown} fill={tickerCanvasOn} className={`tpl-board ${orientationOf(doc) === "portrait" ? "is-portrait " : ""}tpl-tv`}>
+            <BoardView engine={engine} doc={viewDoc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo} hits={boardHits} onHit={onPreviewHit} photoDrag={photoDrag} />
           </TickerFrame>
           {orientationOf(doc) === "portrait" ? (
             <button type="button" className="btn btn-quiet min-h-9 tpl-expand-preview mt-2" data-testid="tpl-expand-preview" onClick={() => setPreviewExpanded(true)}>{t("tpl.expandPreview")}</button>
@@ -1441,8 +1446,8 @@ export function TemplateEditor({
         <Dialog label={t("tpl.previewAria", { name })} onClose={() => setPreviewExpanded(false)} variant="center" tone="dark" testId="tpl-preview-overlay" className="tpl-preview-overlay">
           <div className="tpl-preview-overlay-inner">
             <button type="button" className="btn btn-quiet bg-white min-h-10" data-testid="tpl-preview-close" onClick={() => setPreviewExpanded(false)}>{t("tpl.closePreview")}</button>
-            <TickerFrame ticker={tickerShown} className="tpl-board is-portrait tpl-tv">
-              <BoardView engine={engine} doc={doc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo}
+            <TickerFrame ticker={tickerShown} fill={tickerCanvasOn} className="tpl-board is-portrait tpl-tv">
+              <BoardView engine={engine} doc={viewDoc} classic={classic} art={art} brand={brand} className={tickerShown ? "" : "tpl-tv"} label={t("tpl.previewAria", { name })} video={previewVideo}
                 photoDrag={photoDrag ? { ...photoDrag, onTap: undefined } : null} />
             </TickerFrame>
           </div>

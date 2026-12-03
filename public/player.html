@@ -124,7 +124,7 @@
   var TOKEN_KEY = 'pantalla_display_token';
   var STATE_MS = 10000, PAIR_MS = 3000, RETRY_MS = 5000, LOAD_TIMEOUT_MS = 60000;
   // Must match lib/player-build.ts. A running TV that sees a newer build from the server reloads itself once.
-  var PLAYER_BUILD = '2026-12-03.1';
+  var PLAYER_BUILD = '2026-12-03.2';
   // A slide image that has not answered in this time is skipped (a stalled connection may never error).
   var SLIDE_LOAD_MS = 30000;
   // A video that says it is playing but whose clock never moves is treated as stalled after this.
@@ -1297,8 +1297,12 @@
   }
   // The board's own size. Vertical boards say 1080x1920; anything else (including players' older payloads
   // without the fields) is the 1920x1080 board, exactly as before.
+  // PAN-40: a template board with a ticker is drawn on the shape of the area above the band (2158x1080, or 1165x1920
+  // vertical), so it fills the screen with no side bars. Only those exact sizes are accepted.
   function boardCanvas(c) {
     if (c && c.canvasWidth === 1080 && c.canvasHeight === 1920) return { w: 1080, h: 1920 };
+    if (c && c.canvasWidth === 2158 && c.canvasHeight === 1080) return { w: 2158, h: 1080 };
+    if (c && c.canvasWidth === 1165 && c.canvasHeight === 1920) return { w: 1165, h: 1920 };
     return { w: 1920, h: 1080 };
   }
   function zoneVideo(item) {
@@ -1319,15 +1323,16 @@
     return video;
   }
   function copyComposition(row, it) {
-    var video = zoneVideo(it);
+    var video = zoneVideo(it), cv;
     if (!video) return row;
     row.composition = {
       layoutVersion: 1,
       fallbackUrl: (it.composition && it.composition.fallbackUrl) || row.url,
       video: { mediaId: video.mediaId || '', url: video.url, box: { x: video.box.x, y: video.box.y, w: video.box.w, h: video.box.h } }
     };
-    // Only a vertical board carries its canvas; a landscape row stays exactly as before.
-    if (boardCanvas(it.composition).h === 1920) { row.composition.canvasWidth = 1080; row.composition.canvasHeight = 1920; }
+    // Only a vertical or ticker-canvas board carries its canvas; a plain landscape row stays exactly as before.
+    cv = boardCanvas(it.composition);
+    if (cv.w !== 1920 || cv.h !== 1080) { row.composition.canvasWidth = cv.w; row.composition.canvasHeight = cv.h; }
     return row;
   }
   function zoneOpen() {

@@ -38,8 +38,29 @@ export function storedOrientation(content: unknown): BoardOrientation {
   return orientationOf(content as { orientation?: unknown });
 }
 
-export function boardCanvas(orientation: BoardOrientation | null | undefined): { width: number; height: number } {
+/**
+ * PAN-40: the board canvas of a template board that carries a ticker. The TV keeps a band along the bottom (8.5% of
+ * the shorter side plus 2.5% overscan padding), so the board's area is wider than 16:9 (or than 9:16). Drawing the
+ * board on a canvas of exactly that shape fills it edge to edge (no bars), and the template lays itself out for the
+ * space it really has. Same height (landscape) or height (portrait) as before; only the width grows.
+ *   landscape 1920×1080 screen: 1920 × (1080 − 92 − 27) = 1920×961  → 1080 × 1920/961  = 2158×1080
+ *   portrait  1080×1920 screen: 1080 × (1920 − 92 − 48) = 1080×1780 → 1920 × 1080/1780 = 1165×1920
+ */
+export const LANDSCAPE_TICKER_CANVAS = { width: 2158, height: 1080 } as const;
+export const PORTRAIT_TICKER_CANVAS = { width: 1165, height: 1920 } as const;
+
+/** `withTicker` is only true for a template board with its ticker in use (lib/board-canvas.ts). Default: the canvas every board had before. */
+export function boardCanvas(orientation: BoardOrientation | null | undefined, withTicker = false): { width: number; height: number } {
+  if (withTicker) return orientation === "portrait" ? { ...PORTRAIT_TICKER_CANVAS } : { ...LANDSCAPE_TICKER_CANVAS };
   return orientation === "portrait" ? { ...PORTRAIT_CANVAS } : { ...LANDSCAPE_CANVAS };
+}
+
+/** True when a rendered image of this pixel size is a ticker-canvas board (either orientation), within 1%. */
+export function isTickerCanvasSize(width: number | null | undefined, height: number | null | undefined): boolean {
+  if (typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0) return false;
+  const aspect = width / height;
+  const near = (c: { width: number; height: number }) => Math.abs(aspect / (c.width / c.height) - 1) < 0.01;
+  return near(LANDSCAPE_TICKER_CANVAS) || near(PORTRAIT_TICKER_CANVAS);
 }
 
 /** Field to spread into a parsed document: only portrait is stored, so landscape documents keep their exact shape. */

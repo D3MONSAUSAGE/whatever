@@ -1,4 +1,4 @@
-import { boardCanvas, orientationOf } from "@/lib/board-orientation";
+import { docCanvas } from "@/lib/board-canvas";
 import { mediaVideoBox, boardSvgWithReport, type LayoutDocument, type ZoneBox } from "@/lib/layout-studio";
 import { designById, isDesignId, isPhotoDesign, type MenuDesign } from "@/lib/menu-designs";
 import { designSvgWithReport, itemPhotosShown } from "@/lib/menu-design-svg";
@@ -172,7 +172,7 @@ export function boardFit(doc: LayoutDocument, opts?: { natural?: { w: number; h:
   const paths = overflowReasons.length ? safeResetPaths(doc) : null;
   const extra = {
     // Vertical boards (t413u) are 1080×1920; every other board keeps 1920×1080.
-    canvasWidth: boardCanvas(orientationOf(doc)).width, canvasHeight: boardCanvas(orientationOf(doc)).height,
+    canvasWidth: docCanvas(doc).width, canvasHeight: docCanvas(doc).height,
     videoBox: mediaVideoBox(doc), regions: report.regions,
     overflowReasons, safeAction: paths ? { kind: "reset_custom" as const, paths } : null,
     custom: customEcho(doc),

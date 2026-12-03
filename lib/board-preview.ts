@@ -4,7 +4,8 @@
  * The published PNG and the TV composition are unchanged.
  */
 import { mediaVideoBox, type LayoutDocument, type ZoneBox } from "@/lib/layout-studio";
-import { boardCanvas, LANDSCAPE_CANVAS, orientationOf } from "@/lib/board-orientation";
+import { LANDSCAPE_CANVAS } from "@/lib/board-orientation";
+import { docCanvas } from "@/lib/board-canvas";
 
 type Canvas = { width: number; height: number };
 
@@ -50,7 +51,7 @@ export function videoPreview(
 ): VideoPreview | null {
   if (!doc.videoMediaId) return null;
   const box = mediaVideoBox(doc);
-  if (!box || !isPlayableBox(box, boardCanvas(orientationOf(doc)))) return null;
+  if (!box || !isPlayableBox(box, docCanvas(doc))) return null;
   const file = (library ?? []).find((item) => item.id === doc.videoMediaId);
   const src = file?.kind === "video" && file.url ? file.url : null;
   const thumb = file?.kind === "video" && file.thumbnailUrl ? file.thumbnailUrl : null;
@@ -82,7 +83,7 @@ export function selectedVideoOption(
  */
 export function mediaHits(doc: LayoutDocument): MediaHit[] {
   const box = mediaVideoBox(doc);
-  if (!box || !isPlayableBox(box, boardCanvas(orientationOf(doc)))) return [];
+  if (!box || !isPlayableBox(box, docCanvas(doc))) return [];
   return [{ id: doc.videoMediaId ? "video" : "photo", box }];
 }
 
