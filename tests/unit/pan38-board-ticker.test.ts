@@ -50,9 +50,9 @@ describe("PAN-38 player wiring", () => {
     expect(player).toContain(`var PLAYER_BUILD = '${PLAYER_BUILD}'`);
     expect(player).toContain("setTickers(data.ticker || null, data.boardTickers || null)");
     expect(player).toContain("if (screenTicker) { tickerSource = 'screen'; setTicker(screenTicker); }");
-    expect(player).toMatch(/noteShown\(item\.mediaId\);\n\s+swapTo\(src, playlist\.transition === 'fade'\);/);
+    expect(player).toMatch(/noteShown\(item\.mediaId\);[\s\S]{0,700}swapTo\(src, playlist\.transition === 'fade', item\.mediaId, justLoaded\);/);
     expect(player).toMatch(/noteShown\(item\.mediaId\);\n\s+showVideo\(v\);/);
-    expect(player).toMatch(/noteShown\(d\.mediaId\);\n\s+swapTo\(src\);/);
+    expect(player).toMatch(/noteShown\(d\.mediaId\);\n\s+swapTo\(src, false, d\.mediaId, true\);/);
     expect(player).toContain("setTickers(readJsonKey(TICKER_KEY), readJsonKey(BOARD_TICKERS_KEY))");
   });
   it("the poll route sends boardTickers only when the screen's ticker is off", () => {

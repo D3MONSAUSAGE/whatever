@@ -23,7 +23,7 @@ import { hasUnsavedEdits } from "@/lib/menu-board-unify";
 // Updated intentionally (per-item photos PR): apply-to-all now skips Layout Studio/template boards, which the
 // classic renderer would overwrite. Classic menus and promos are re-rendered exactly as before.
 const APPLY_SHA = "0bf1c0742f26751981549cfdbc270f372b34de1e73616ad90518a649ec721274";
-const PLAYER_SHA = "1fd6e4adf66b7b71fb9ae43902e9ba367c8b3475d6ce802d1494e157a8ac775e"; // PAN-40: ticker-canvas boards (PAN-38: board ticker in the band (PAN-37: scrolling ticker band; PR C: vertical framing, pairing code fit, viewport report)
+const PLAYER_SHA = "9698897c8ec96358e06021ec2769e09e7a3dd7e898f6302c5444dbfac443641d"; // PAN-41: never-blank stage (PAN-40: ticker-canvas boards (PAN-38: board ticker in the band (PAN-37: scrolling ticker band; PR C: vertical framing, pairing code fit, viewport report)
 
 const stored: BrandRecord = {
   primaryColor: "#c8102e",
