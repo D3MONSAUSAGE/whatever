@@ -91,6 +91,39 @@ export function createPlayer(options = {}) {
     navigator: {},
     setTimeout: setTimeout_, clearTimeout: clearTimeout_,
   };
+  // options.cache: a browser with fetch + Cache Storage + blob URLs (desktop Chrome/Edge). Everything resolves on the
+  // virtual clock. Saved files are not kept across loads here: caches.match always misses.
+  let blobSeq = 0;
+  const live = {};
+  function Thenable(run) {
+    const t = { _d: false, _v: undefined, _bad: false, _cbs: [] };
+    const settle = (v, bad) => { if (t._d) return; t._d = true; t._v = v; t._bad = bad; t._cbs.splice(0).forEach((c) => setTimeout_(c, 0)); };
+    t.then = (ok, no) => Thenable((res, rej) => {
+      const go = () => {
+        try {
+          const f = t._bad ? no : ok;
+          if (!f) { (t._bad ? rej : res)(t._v); return; }
+          const out = f(t._v);
+          if (out && typeof out.then === 'function') out.then(res, rej); else res(out);
+        } catch (e) { rej(e); }
+      };
+      if (t._d) setTimeout_(go, 0); else t._cbs.push(go);
+    });
+    try { run((v) => settle(v, false), (e) => settle(e, true)); } catch (e) { settle(e, true); }
+    return t;
+  }
+  stats.fetches = 0; stats.blobsMade = 0;
+  if (options.cache) {
+    window_.Promise = Promise;
+    window_.URL = { createObjectURL: () => { const u = "blob:fake/" + (++blobSeq); live[u] = 1; stats.blobsMade++; return u; }, revokeObjectURL: (u) => { delete live[u]; } };
+    window_.fetch = (u) => Thenable((res) => setTimeout_(() => {
+      stats.fetches++;
+      if (!S.online || expired(u) || String(u).includes("bad")) { res({ ok: false }); return; }
+      res({ ok: true, headers: { get: () => "1000" }, blob: () => Thenable((r2) => r2({ size: 1000, type: "image/jpeg" })) });
+    }, 200));
+    const store = { match: () => Thenable((r) => r(null)), put: () => Thenable((r) => r(true)), delete: () => Thenable((r) => r(true)) };
+    window_.caches = { open: () => Thenable((r) => r(store)), delete: () => Thenable((r) => r(true)) };
+  }
   let hidden = false;
   const document_ = {
     getElementById: (id) => els[id],
@@ -183,6 +216,16 @@ export function createPlayer(options = {}) {
     if (!t) return "";
     return t.length === 1 ? String(els[t].style.backgroundImage || "") : els[t]._src;
   };
+  // What a viewer sees: false when the picture on top is a remote link that has expired (the browser would have to read
+  // it again and cannot), when nothing is on top, or a screen overlay hides it. Saved copies (blob:) always paint.
+  const paintBlank = () => {
+    const t = topLayer();
+    if (!t || screen() !== "content") return true;
+    if (t.length > 1) return false; // a video
+    const m = /url\("(.*)"\)/.exec(String(els[t].style.backgroundImage || ""));
+    if (!m) return true;
+    return !m[1].startsWith("blob:") && expired(m[1]);
+  };
   const name = (u) => { const m = /\/([A-Za-z0-9_-]+)\.(?:jpg|mp4)/.exec(u || ""); return m ? m[1] : ""; };
 
   let log = [];
@@ -195,7 +238,7 @@ export function createPlayer(options = {}) {
       const t = timers[0];
       if (!t || t.at > end) break;
       timers.shift();
-      now = t.at;
+      if (t.at > now) now = t.at; // a frozen tab's overdue timers run at once, never back in time
       runTimer(t);
       const cur = name(shown());
       if (cur && cur !== (log.length ? log[log.length - 1].name : "")) log.push({ name: cur, at: now });
@@ -214,7 +257,10 @@ export function createPlayer(options = {}) {
   }
   return {
     S, els, storage, stats, errors, window: window_,
-    boot, run, fire, screen, shown, visible, name,
+    boot, run, fire, screen, shown, visible, name, paintBlank,
+    // The tab is frozen: no timer runs while the clock jumps ahead; then everything that came due runs at once.
+    freeze(ms) { now += ms; },
+    live: () => Object.keys(live).length,
     get now() { return now; },
     get timers() { return timers.length; },
     get log() { return log; },

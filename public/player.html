@@ -124,7 +124,7 @@
   var TOKEN_KEY = 'pantalla_display_token';
   var STATE_MS = 10000, PAIR_MS = 3000, RETRY_MS = 5000, LOAD_TIMEOUT_MS = 60000;
   // Must match lib/player-build.ts. A running TV that sees a newer build from the server reloads itself once.
-  var PLAYER_BUILD = '2026-12-03.2';
+  var PLAYER_BUILD = '2026-12-03.3';
   // A slide image that has not answered in this time is skipped (a stalled connection may never error).
   var SLIDE_LOAD_MS = 30000;
   // A video that says it is playing but whose clock never moves is treated as stalled after this.
@@ -145,6 +145,11 @@
   var lastAppliedSeq = 0;
   var playbackReportTimer = null;
   var loadedUrls = {}, needRefresh = false, urlRefreshAt = 0;
+  // PAN-41 never blank: what the stage is painting right now (the last good picture), its saved local copy, and when
+  // each remote link was last proven to load. A signed link lives 1 hour, so a remote link is trusted for less than that.
+  var wantVersion = null, shown = null, held = {}, heldBusy = {}, deferRevoke = [], pinAt = {}, hiddenAt = 0, stageTimer = null, stageProbeAt = 0, applyRetry = 0;
+  var PIN_MAX_MS = 25 * 60 * 1000, STAGE_CHECK_MS = 5000, STAGE_PROBE_MS = 60000, HELD_MAX_BYTES = 40 * 1024 * 1024;
+  var stageStats = { restores: 0, rollbacks: 0, localized: 0, probes: 0, resumes: 0 };
   var videos = [el('va'), el('vb')];
   var shownVideo = null, stableSrc = {}, badSkips = {}, badLevel = {}, watchTimer = null, attempt = 0, reportedError = false, skipBurst = 0, zoneFit = null;
   // Polling: the server may send pollMs (older servers do not; then STATE_MS stays).
@@ -198,7 +203,10 @@
   }
   function dropBlob(id) {
     if (!id || !blobs[id]) return;
-    try { window.URL.revokeObjectURL(blobs[id]); } catch (e) {}
+    // A saved copy that is on screen right now is revoked only after something else replaced it: the browser may
+    // need to read it again to repaint the picture.
+    if (shown && shown.url === blobs[id]) deferRevoke.push(blobs[id]);
+    else { try { window.URL.revokeObjectURL(blobs[id]); } catch (e) {} }
     delete blobs[id];
   }
   // Calls cb(true) once blobs[id] holds a local URL for a cached file.
@@ -522,15 +530,21 @@
       layers[i].style.backgroundImage = 'none';
     }
     hasImage = false;
+    shown = null;
+    releaseHeld();
   }
   // The new image is already fully loaded; put it on top of the old one, then hide the old one.
   // fade is only used between playlist slides. A single image keeps the original swap.
-  function swapTo(url, fade) {
-    var next = layers[1 - active], prev = layers[active];
-    var hold = 1500;
+  // PAN-41: the old picture stays underneath until the new one is confirmed to paint; if it cannot be read again
+  // (a link that died in the meantime), the old picture is put back instead of leaving a black stage.
+  function swapTo(url, fade, mediaId, checked, same) {
+    var next = layers[1 - active], prev = layers[active], prevShown = shown;
+    var hold = 1500, mine;
     next.style.backgroundImage = 'url("' + url + '")';
-    z++;
-    next.style.zIndex = z;
+    // `same`: the identical picture from a saved copy. It keeps the old layer's stacking, so a video zone drawn above the
+    // picture (a board with a video) stays above it.
+    if (same) next.style.zIndex = prev.style.zIndex || '';
+    else { z++; next.style.zIndex = z; }
     if (fade) {
       next.className = 'layer fade';
       if (next.offsetWidth < 0) next.className = 'layer fade';
@@ -541,11 +555,189 @@
     }
     active = 1 - active;
     hasImage = true;
+    mine = shown = { url: url, mediaId: mediaId || '', at: new Date().getTime(), local: url.indexOf('blob:') === 0 };
     showScreen('');
-    setTimeout(function () {
+    function settle() {
+      if (shown !== mine) { if (layers[active] !== prev) { prev.className = 'layer'; prev.style.backgroundImage = 'none'; } return; }
       if (layers[active] !== prev) { prev.className = 'layer'; prev.style.backgroundImage = 'none'; }
+      sweepBlobs();
+      localizeShown();
+    }
+    function rollBack() {
+      // The new picture could not be read again. Keep the last good one (still underneath), ask for fresh links.
+      if (shown !== mine || !prevShown || layers[1 - active] !== prev) { settle(); return; }
+      stageStats.rollbacks += 1;
+      next = layers[active];
+      next.className = 'layer';
+      next.style.backgroundImage = 'none';
+      active = 1 - active;
+      prev.className = 'layer on';
+      shown = prevShown;
+      needRefresh = true;
+      pollSoon(500);
+    }
+    setTimeout(function () {
+      if (checked) { settle(); return; }
+      // Not just loaded: prove the picture still reads before the old one goes away.
+      var probe = new Image(), done = false;
+      probe.onload = function () { if (done) return; done = true; settle(); };
+      probe.onerror = function () { if (done) return; done = true; rollBack(); };
+      probe.src = url;
     }, hold);
   }
+  // ---- PAN-41: keep the picture on the stage no matter what the browser does while the tab sleeps.
+  function videoVisible() {
+    var i;
+    for (i = 0; i < videos.length; i++) if (videos[i].className.indexOf('on') !== -1 && videos[i].getAttribute('data-zone') !== '1') return true;
+    return false;
+  }
+  function trusted(src) {
+    if (!src) return false;
+    if (src.indexOf('blob:') === 0) return true;
+    return !!pinAt[src] && new Date().getTime() - pinAt[src] < PIN_MAX_MS;
+  }
+  function releaseHeld() {
+    var k;
+    for (k in held) if (Object.prototype.hasOwnProperty.call(held, k)) { try { window.URL.revokeObjectURL(held[k]); } catch (eH) {} }
+    held = {}; heldBusy = {};
+  }
+  // Revokes saved copies nothing paints any more (after a swap and its hold time).
+  function sweepBlobs() {
+    var keep = shown ? shown.url : '', k, rest = [], i;
+    for (i = 0; i < deferRevoke.length; i++) {
+      if (deferRevoke[i] === keep) rest.push(deferRevoke[i]);
+      else { try { window.URL.revokeObjectURL(deferRevoke[i]); } catch (eR) {} }
+    }
+    deferRevoke = rest;
+    for (k in held) {
+      if (Object.prototype.hasOwnProperty.call(held, k) && held[k] !== keep && (!shown || k !== shown.mediaId)) {
+        try { window.URL.revokeObjectURL(held[k]); } catch (eS) {}
+        delete held[k];
+      }
+    }
+  }
+  // A local copy of a picture: this TV's saved file, else one download kept in memory. Calls cb(localUrl) or cb('').
+  function localCopy(url, mediaId, cb) {
+    var key = mediaId || url, b;
+    if (url && url.indexOf('blob:') === 0) { cb(url); return; }
+    if (mediaId && blobs[mediaId]) { cb(blobs[mediaId]); return; }
+    if (held[key]) { cb(held[key]); return; }
+    if (!canCache || heldBusy[key]) { cb(''); return; }
+    heldBusy[key] = 1;
+    try {
+      window.fetch(url, { mode: 'cors', credentials: 'omit' }).then(function (r) {
+        if (!r || !r.ok) return null;
+        return r.blob();
+      }).then(function (blob) {
+        delete heldBusy[key];
+        if (!blob || blob.size <= 0 || blob.size > HELD_MAX_BYTES) { cb(''); return; }
+        // The page may have moved on while this downloaded.
+        if (!shown || shown.url !== url) { cb(''); return; }
+        b = window.URL.createObjectURL(blob);
+        held[key] = b;
+        cb(b);
+      }, function () { delete heldBusy[key]; cb(''); });
+    } catch (eFetch) { delete heldBusy[key]; cb(''); }
+  }
+  // Moves the picture on the stage from a link that will expire to a copy on this TV that cannot, without a
+  // visible change (both are fully loaded first). After this the picture never depends on the network again.
+  function localizeShown() {
+    var mine = shown;
+    if (!mine || mine.local || !canCache) return;
+    if (playlist && playlist.items.length > 1) return; // slides rotate: each one is re-read fresh (and saved) as it comes round
+    localCopy(mine.url, mine.mediaId, function (local) {
+      var im;
+      if (!local || shown !== mine || videoVisible()) return;
+      im = new Image();
+      im.onload = function () {
+        if (shown !== mine || videoVisible()) return;
+        stageStats.localized += 1;
+        swapTo(local, false, mine.mediaId, true, true);
+        if (zoneFit) fitBoardStill();
+      };
+      im.onerror = function () {};
+      im.src = local;
+    });
+  }
+  // The stage should show a picture but does not (or cannot): put the last good one back from a local copy.
+  function stageBroken() {
+    var L, bg;
+    if (mode !== 'playing' || !shown || !hasImage || videoVisible()) return false;
+    L = layers[active];
+    if (L.className.indexOf('on') === -1) return true;
+    bg = L.style.backgroundImage;
+    return !bg || bg === 'none';
+  }
+  function repaintStage(reason) {
+    var L = layers[active], src;
+    if (!shown) return false;
+    src = (shown.mediaId && blobs[shown.mediaId]) || held[shown.mediaId || shown.url] || shown.url;
+    stageStats.restores += 1;
+    L.style.backgroundImage = 'url("' + src + '")';
+    L.className = 'layer on';
+    if (zoneFit) fitBoardStill();
+    if (src !== shown.url) shown.url = src;
+    return true;
+  }
+  // Cheap checks on a timer and whenever the page comes back; plus a real read of the picture now and then.
+  function probeStage(force) {
+    var mine = shown, im, nowT = new Date().getTime();
+    if (mode !== 'playing' || !mine || !hasImage || videoVisible()) return;
+    if (!force && nowT - stageProbeAt < STAGE_PROBE_MS) return;
+    stageProbeAt = nowT;
+    stageStats.probes += 1;
+    im = new Image();
+    im.onload = function () { if (shown === mine && stageBroken()) repaintStage('probe'); };
+    im.onerror = function () {
+      if (shown !== mine) return;
+      // This link cannot be read any more. Use a local copy when there is one; always ask for fresh links.
+      needRefresh = true;
+      pollSoon(300);
+      if (mine.local) return;
+      localCopy(mine.url, mine.mediaId, function (local) {
+        if (!local || shown !== mine) return;
+        im = new Image();
+        im.onload = function () { if (shown === mine) { swapTo(local, false, mine.mediaId, true, true); if (zoneFit) fitBoardStill(); } };
+        im.src = local;
+      });
+    };
+    im.src = mine.url;
+  }
+  function stageCheck(reason) {
+    try {
+      if (stageBroken()) repaintStage(reason);
+      probeStage(reason === 'resume');
+    } catch (eStage) {}
+  }
+  // The page is awake again after `gap` ms of not running (hidden, frozen, computer asleep).
+  function wakeUp(gap) {
+    stageStats.resumes += 1;
+    stageCheck('resume');
+    if (mode === 'playing' && gap > 60000) {
+      if (playlist) needRefresh = true;
+      else if (gap > PIN_MAX_MS && !(shown && shown.local)) needRefresh = true;
+      pollSoon(200);
+    }
+  }
+  var lastTick = 0;
+  function stageLoop() {
+    clearTimeout(stageTimer);
+    stageTimer = setTimeout(function () {
+      var t = new Date().getTime(), gap = lastTick ? t - lastTick : 0;
+      lastTick = t;
+      // The timer itself was stopped for over a minute (a sleeping computer or a frozen tab sends no visibility event
+      // on some browsers): treat it as waking up.
+      if (gap > 60000 && !hiddenAt) wakeUp(gap); else stageCheck('tick');
+      stageLoop();
+    }, STAGE_CHECK_MS);
+  }
+  // Ask the server again soon (after a long sleep, or when a picture could not be read).
+  function pollSoon(ms) {
+    var g = gen;
+    if (mode !== 'playing') return;
+    later(g, function () { pollState(g); }, ms || 300);
+  }
+  try { window.pekkoStage = function () { return { url: shown ? shown.url : '', local: !!(shown && shown.local), hasImage: hasImage, broken: stageBroken(), stats: stageStats }; }; } catch (eStg) {}
 
   function noteProgress() { progressAt = new Date().getTime(); }
   function pageHidden() {
@@ -621,12 +813,13 @@
   function resolveUrl(item) {
     var local = blobFor(item);
     if (local) return local;
-    if (item.mediaId && stableSrc[item.mediaId]) return stableSrc[item.mediaId];
+    if (item.mediaId && stableSrc[item.mediaId] && (item.kind === 'video' || trusted(stableSrc[item.mediaId]))) return stableSrc[item.mediaId];
     return item.url;
   }
   function pinUrl(item, url) {
     if (item.mediaId) stableSrc[item.mediaId] = url;
     loadedUrls[url] = 1;
+    pinAt[url] = new Date().getTime();
   }
   function dropPin(item) {
     if (item && item.mediaId) delete stableSrc[item.mediaId];
@@ -845,7 +1038,7 @@
       return;
     }
     url = resolveUrl(item);
-    if ((item.mediaId && stableSrc[item.mediaId]) || loadedUrls[url] === 1) return;
+    if (trusted(url) && ((item.mediaId && stableSrc[item.mediaId]) || loadedUrls[url] === 1)) return;
     img = new Image();
     token = slideToken;
     img.onload = function () { if (token === slideToken) pinUrl(item, url); };
@@ -1187,13 +1380,16 @@
     clearZoneVideo();
     if (item.kind === 'video') { presentVideo(index, versionOrNull); return; }
     src = resolveUrl(item);
+    var justLoaded = false;
     function commit() {
       if (token !== slideToken || !playlist) return;
       noteProgress();
       delete badLevel[itemKey(item)]; // shown fine: a later failure starts its back-off from the beginning
       nextItem = nextGoodItem(index);
       noteShown(item.mediaId);
-      swapTo(src, playlist.transition === 'fade');
+      // The very same picture is already on the stage (a single slide looping): nothing to redraw, so nothing can go wrong.
+      if (shown && !stageBroken() && (shown.url === src || (shown.mediaId && shown.mediaId === item.mediaId && shown.local))) showScreen('');
+      else swapTo(src, playlist.transition === 'fade', item.mediaId, justLoaded);
       // While this slide has a zone video, do not keep a second clip armed.
       buryVideos(zoneVideo(item) ? '' : (nextItem && nextItem.kind === 'video' && !badSkips[itemKey(nextItem)] ? (nextItem.mediaId || '') : ''));
       slideIndex = index;
@@ -1211,7 +1407,7 @@
       preloadIndex((index + 1) % playlist.items.length);
       scheduleAdvance(index, item);
     }
-    if ((item.mediaId && stableSrc[item.mediaId]) || loadedUrls[src] === 1) { commit(); return; }
+    if (trusted(src) && ((item.mediaId && stableSrc[item.mediaId]) || loadedUrls[src] === 1)) { commit(); return; }
     var img = new Image(), answered = false;
     // A stalled connection can leave an image request open with no error. Give up after SLIDE_LOAD_MS
     // and skip the slide like a broken one, so the menu keeps moving.
@@ -1226,7 +1422,7 @@
       if (answered) return;
       answered = true;
       clearTimeout(loadTimer);
-      pinUrl(item, src); commit();
+      pinUrl(item, src); justLoaded = true; commit();
     };
     function failSlide() {
       dropPin(item);
@@ -1286,7 +1482,7 @@
       }
     }
     needRefresh = false;
-    urlRefreshAt = new Date().getTime() + 1800000;
+    urlRefreshAt = new Date().getTime() + 1200000;
   }
   function copyGroup(row, it) {
     if (!it || !it.groupId) return row;
@@ -1538,7 +1734,7 @@
         if (items[i].mediaId === keepId) { startAt = i; break; }
       }
     }
-    urlRefreshAt = new Date().getTime() + 1800000;
+    urlRefreshAt = new Date().getTime() + 1200000;
     noteProgress();
     loadedVersion = version;
     // ?v= and playing.version wait until the opening frame is actually up.
@@ -1591,6 +1787,7 @@
   // ---- playback
   function startPlayback() {
     var g = enter('playing');
+    stageLoop();
     pollState(g);
   }
   function pollState(g) {
@@ -1598,6 +1795,8 @@
     if (!token) { startPairing(); return; }
     var v = shownVersion === null ? '' : String(shownVersion);
     var refresh = '';
+    // PAN-41: a single picture whose link could not be read: ask as if nothing was shown, so the answer carries a fresh link.
+    if (needRefresh && !playlist) v = '';
     if (playlist && (needRefresh || (urlRefreshAt && new Date().getTime() > urlRefreshAt))) refresh = '&refresh=1';
     var url = '/api/player/state?v=' + encodeURIComponent(v) + refresh + '&_=' + new Date().getTime();
     request('GET', url, null, token, function (status, data) {
@@ -1685,6 +1884,7 @@
     }
     if (loadingVersion === d.version) return; // already downloading this one
     var img = new Image(), v = d.version, src = (d.mediaId && blobs[d.mediaId]) || d.url;
+    wantVersion = v;
     loadingVersion = v;
     preloadImg = img;
     var giveUp = setTimeout(function () {
@@ -1695,8 +1895,11 @@
       if (preloadImg !== img) return;
       preloadImg = null; loadingVersion = null;
       noteShown(d.mediaId);
-      swapTo(src);
+      swapTo(src, false, d.mediaId, true);
+      pinAt[src] = new Date().getTime();
       shownVersion = v;
+      needRefresh = false;
+      applyRetry = 0;
       clearReportedError();
       markPainted(v);
     };
@@ -1705,6 +1908,13 @@
       clearTimeout(giveUp);
       if (src.indexOf('blob:') === 0) dropBlob(d.mediaId);
       if (preloadImg === img) { preloadImg = null; loadingVersion = null; }
+      // PAN-41: the last good picture stays on screen. Try again with growing waits (2, 4, 8 ... 30 s), not only on the next poll.
+      applyRetry += 1;
+      setTimeout(function () {
+        if (mode !== 'playing' || wantVersion !== v || loadingVersion !== null || shownVersion === v && !needRefresh) return;
+        needRefresh = true;
+        pollSoon(100);
+      }, Math.min(30000, 1000 * Math.pow(2, Math.min(applyRetry, 5))));
     };
     img.src = src;
   }
@@ -1808,13 +2018,19 @@
   })();
 
   // Check right away when the network comes back.
-  window.addEventListener('online', function () { if (mode === 'playing') startPlayback(); });
+  window.addEventListener('online', function () { if (mode === 'playing') { startPlayback(); stageCheck('online'); } });
   // A desktop tab that was hidden, frozen or sleeping may have paused the video. Resume and do not
   // treat the pause itself as a stall (the watchdog ignores hidden time and resumes a paused clip).
   function onPageVisible() {
-    if (pageHidden()) return;
+    var gap;
+    if (pageHidden()) { if (!hiddenAt) hiddenAt = new Date().getTime(); return; }
     noteProgress();
     resumeShownVideo();
+    // PAN-41: back from a long sleep (hidden, frozen or discarded-and-restored): the browser may have dropped the picture.
+    // Re-check the stage now, and ask the server again so links and content are current.
+    gap = hiddenAt ? new Date().getTime() - hiddenAt : 0;
+    hiddenAt = 0;
+    wakeUp(gap);
   }
   document.addEventListener('visibilitychange', onPageVisible);
   window.addEventListener('pageshow', onPageVisible);
