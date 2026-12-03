@@ -52,6 +52,14 @@
   .manual .pos { display: inline-block; min-width: 10vh; color: #e3e8e6;
     font-size: 2.4vh; vertical-align: middle; }
   body.manual-cursor { cursor: default; }
+  /* PAN-37 scrolling ticker: a band reserved along the bottom. While it is on, every image, video and board is
+     fitted into the area above it (never under it), so it cannot cover prices. Off: no band and the full screen. */
+  .ticker { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1900000; display: none; overflow: hidden;
+    pointer-events: none; }
+  .ticker.on { display: block; }
+  .ticker .track { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: bold;
+    -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+  .ticker .unit { display: inline-block; white-space: nowrap; }
   /* E5: on-TV "Unpair this TV". Opened with OK/Enter or Menu on a remote, or a 3-second press. */
   .unpair { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2700000; display: none;
     background: rgba(0, 0, 0, 0.72); cursor: default; }
@@ -72,6 +80,7 @@
 <div id="b" class="layer"></div>
 <video id="va" class="stage" muted playsinline webkit-playsinline preload="auto"></video>
 <video id="vb" class="stage" muted playsinline webkit-playsinline preload="auto"></video>
+<div id="ticker" class="ticker" aria-hidden="true"></div>
 
 <div id="pair" class="screen"><div class="center">
   <div id="pair-label" class="label">Getting a code&hellip;</div>
@@ -115,7 +124,7 @@
   var TOKEN_KEY = 'pantalla_display_token';
   var STATE_MS = 10000, PAIR_MS = 3000, RETRY_MS = 5000, LOAD_TIMEOUT_MS = 60000;
   // Must match lib/player-build.ts. A running TV that sees a newer build from the server reloads itself once.
-  var PLAYER_BUILD = '2026-11-22.1';
+  var PLAYER_BUILD = '2026-12-02.1';
   // A slide image that has not answered in this time is skipped (a stalled connection may never error).
   var SLIDE_LOAD_MS = 30000;
   // A video that says it is playing but whose clock never moves is treated as stalled after this.
@@ -395,6 +404,87 @@
     if (d && typeof d.message === 'string') el('paused-msg').textContent = d.message;
     showScreen('paused');
   }
+  // ---- PAN-37 scrolling ticker. Sent as `ticker` on every 200 poll answer while it is on (absent = off). It is not
+  // part of the content version, so applying it never reloads or restarts the slide or video that is playing.
+  var TICKER_KEY = 'pekko_ticker', tickerData = null, tickerKey = '', tickerReservePx = 0, tickerAnimSeq = 0, tickerStyle = null;
+  function tickerColor(c) { return typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? c : ''; }
+  function tickerValid(t) {
+    return !!(t && typeof t === 'object' && typeof t.message === 'string' && t.message &&
+      tickerColor(t.textColor) && tickerColor(t.backgroundColor));
+  }
+  function setTicker(t) {
+    var key = tickerValid(t) ? [t.message, t.speed, t.pixelsPerSecond, t.textColor, t.backgroundColor, t.heightRatio].join('|') : '';
+    if (key === tickerKey) return;
+    tickerKey = key;
+    tickerData = key ? t : null;
+    if (key) writeJsonKey(TICKER_KEY, t);
+    else { try { window.localStorage.removeItem(TICKER_KEY); } catch (eKey) {} }
+    renderTicker();
+  }
+  function renderTicker() {
+    var box = el('ticker'), sw, sh, shortSide, ratio, band, pad, track, unit, unitW, copies, i, pps, name, dur, css, anim;
+    if (!box) return;
+    box.innerHTML = '';
+    if (!tickerData) {
+      box.className = 'ticker';
+      tickerReservePx = 0;
+      applyTickerReserve();
+      return;
+    }
+    sw = window.innerWidth || 1280; sh = window.innerHeight || 720;
+    shortSide = Math.min(sw, sh);
+    ratio = typeof tickerData.heightRatio === 'number' && tickerData.heightRatio >= 0.04 && tickerData.heightRatio <= 0.2 ? tickerData.heightRatio : 0.085;
+    band = Math.max(28, Math.round(shortSide * ratio));
+    // TV overscan: the colored band runs to the edge, but its text sits 2.5% of the height above it.
+    pad = Math.round(sh * 0.025);
+    box.style.height = (band + pad) + 'px';
+    box.style.backgroundColor = tickerData.backgroundColor;
+    track = document.createElement('div');
+    track.className = 'track';
+    track.style.color = tickerData.textColor;
+    track.style.fontSize = Math.round(band * 0.56) + 'px';
+    track.style.lineHeight = band + 'px';
+    track.style.height = band + 'px';
+    unit = document.createElement('span');
+    unit.className = 'unit';
+    unit.textContent = tickerData.message + '\u00a0\u00a0\u00a0\u2022\u00a0\u00a0\u00a0';
+    track.appendChild(unit);
+    box.appendChild(track);
+    box.className = 'ticker on';
+    unitW = unit.offsetWidth || 1;
+    copies = Math.ceil(sw / unitW) + 1;
+    for (i = 0; i < copies; i++) track.appendChild(unit.cloneNode(true));
+    // Right to left without a gap: the strip moves one message width, then repeats seamlessly.
+    pps = typeof tickerData.pixelsPerSecond === 'number' && tickerData.pixelsPerSecond >= 20 && tickerData.pixelsPerSecond <= 1000 ? tickerData.pixelsPerSecond : 150;
+    pps = pps * shortSide / 1080;
+    dur = Math.max(1, unitW / pps);
+    tickerAnimSeq += 1;
+    name = 'pkTick' + tickerAnimSeq;
+    css = '@-webkit-keyframes ' + name + ' { from { -webkit-transform: translate3d(0,0,0); } to { -webkit-transform: translate3d(-' + unitW + 'px,0,0); } }' +
+      '@keyframes ' + name + ' { from { transform: translate3d(0,0,0); } to { transform: translate3d(-' + unitW + 'px,0,0); } }';
+    if (!tickerStyle) { tickerStyle = document.createElement('style'); document.getElementsByTagName('head')[0].appendChild(tickerStyle); }
+    tickerStyle.textContent = css;
+    anim = name + ' ' + dur.toFixed(2) + 's linear infinite';
+    track.style.webkitAnimation = anim;
+    track.style.animation = anim;
+    tickerReservePx = band + pad;
+    applyTickerReserve();
+  }
+  // Fits what is on screen into the area above the band (or the full screen when it is off). Only sizes and
+  // positions change: nothing is reloaded, and a playing video keeps its time.
+  function applyTickerReserve() {
+    var i, v, m = el('manual');
+    for (i = 0; i < layers.length; i++) layers[i].style.bottom = tickerReservePx ? tickerReservePx + 'px' : '';
+    if (m) m.style.bottom = tickerReservePx ? (tickerReservePx + Math.round((window.innerHeight || 720) * 0.035)) + 'px' : '';
+    if (zoneFit) applyZoneFit();
+    for (i = 0; i < videos.length; i++) {
+      v = videos[i];
+      if (v.getAttribute('data-zone') === '1') continue;
+      if (v.className.indexOf('on') !== -1 || v === shownVideo) fitVideo(v);
+    }
+  }
+  // Read-only, for support and automated checks.
+  try { window.pekkoTicker = function () { return { on: !!tickerData, message: tickerData ? tickerData.message : '', reservePx: tickerReservePx }; }; } catch (eTk) {}
   function setStatus(text) {
     var s = el('status');
     if (!s) return;
@@ -549,7 +639,7 @@
   }
   function fitVideo(v) {
     var vw = v.videoWidth || 16, vh = v.videoHeight || 9;
-    var sw = window.innerWidth || 1280, sh = window.innerHeight || 720;
+    var sw = window.innerWidth || 1280, sh = (window.innerHeight || 720) - tickerReservePx;
     var scale, w, h;
     if (!sw) sw = 1280;
     if (!sh) sh = 720;
@@ -1245,7 +1335,7 @@
   // Contain the board's real canvas in the screen (never stretched): a vertical board on a horizontal TV
   // gets empty space at the sides, a horizontal board on a vertical TV above and below.
   function boardFrame(canvas) {
-    var sw = window.innerWidth || 1280, sh = window.innerHeight || 720, scale, w, h;
+    var sw = window.innerWidth || 1280, sh = (window.innerHeight || 720) - tickerReservePx, scale, w, h;
     var cw = canvas && canvas.w ? canvas.w : 1920, ch = canvas && canvas.h ? canvas.h : 1080;
     if (!sw) sw = 1280;
     if (!sh) sh = 720;
@@ -1430,6 +1520,7 @@
   function startPairing() {
     var g = enter('pairing');
     hideOrientHint();
+    try { setTicker(null); } catch (eTicker) {}
     stopPlaylist();
     stableSrc = {};
     badSkips = {};
@@ -1523,6 +1614,7 @@
         }
         if (data.layoutStudio === false) dropZoneCompositions();
         displayVertical = data.displayOrientation === 'portrait';
+        try { setTicker(data.ticker || null); } catch (eTicker) {} // never affects playback
         if (!data.unchanged) { rememberState(data); apply(data); }
         checkStuck();
         maybeUpdatePlayer(data.playerBuild);
@@ -1693,7 +1785,7 @@
   document.addEventListener('visibilitychange', onPageVisible);
   window.addEventListener('pageshow', onPageVisible);
   window.addEventListener('focus', onPageVisible);
-  window.addEventListener('resize', function () { if (zoneFit) applyZoneFit(); viewportChanged(); });
+  window.addEventListener('resize', function () { if (tickerData) renderTicker(); if (zoneFit) applyZoneFit(); viewportChanged(); });
 
   function publishedBoard() {
     var raw, data, svg, box, url;
@@ -1727,7 +1819,11 @@
     beginPlaylist(1, { id: 'layout-published', transition: 'none', playbackMode: 'auto', items: [item] });
   }
   if (layoutFixtureOn()) startLayoutFixture();
-  else if (getToken()) startPlayback();
+  else if (getToken()) {
+    // The last ticker this TV was sent, so it is back right away after a restart or with no internet.
+    try { setTicker(readJsonKey(TICKER_KEY)); } catch (eSaved) {}
+    startPlayback();
+  }
   else startPairing();
 })();
 </script>

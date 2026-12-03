@@ -1,3 +1,4 @@
+import { readTicker } from "@/lib/ticker";
 import { db } from "@/lib/server/supabase";
 import { fetchAll, inChunks, matches, pageOf, parseListQuery, signAll } from "@/lib/server/paging";
 import { requireAdmin } from "@/lib/server/auth";
@@ -39,6 +40,7 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
     player_viewport_width?: number | null;
     player_viewport_height?: number | null;
     player_viewport_at?: string | null;
+    ticker?: unknown;
     media: MediaJoin | MediaJoin[] | null;
   };
   let list = (rows ?? []) as unknown as Row[];
@@ -120,6 +122,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
         reportedViewport: typeof d.player_viewport_width === "number" && typeof d.player_viewport_height === "number"
           ? { width: d.player_viewport_width, height: d.player_viewport_height, at: d.player_viewport_at ?? null }
           : null,
+        // Additive (PAN-37, 0042): the scrolling ticker settings; null = never set (off). See lib/ticker.ts.
+        ticker: readTicker(d.ticker),
       };
     });
   if (!page) return json(out);
@@ -130,6 +134,8 @@ async function loadDisplayRows(accountId: string) {
   const media = "media:assigned_media_id (id, file_name, storage_path)";
   const base = `id, name, location_id, token_hash, last_seen_at, content_version, created_at, ${media}`;
   const attempts = [
+    // 0042 (PAN-37): the scrolling ticker settings.
+    { columns: `${base}, confirmed_version, confirmed_at, acknowledged_version, acknowledged_at, assigned_playlist_id, player_error, player_error_at, orientation, player_viewport_width, player_viewport_height, player_viewport_at, ticker`, playlistColumn: true },
     // 0037 (vertical boards): screen orientation and the TV's reported viewport.
     { columns: `${base}, confirmed_version, confirmed_at, acknowledged_version, acknowledged_at, assigned_playlist_id, player_error, player_error_at, orientation, player_viewport_width, player_viewport_height, player_viewport_at`, playlistColumn: true },
     { columns: `${base}, confirmed_version, confirmed_at, acknowledged_version, acknowledged_at, assigned_playlist_id, player_error, player_error_at`, playlistColumn: true },

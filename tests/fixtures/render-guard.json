@@ -1,6 +1,6 @@
 {
  "files": {
-  "public/player.html": "7ba8493b6afcaf44f876eff817266b373cb96deeb05104926e7c2fc34c002786",
+  "public/player.html": "3f58d4588ea5e7f07ed477a70842047dbb8b5993182c88402acc2125b0939b33",
   "lib/server/layout-render.ts": "3ae1044835a76361fd96542b59d52aac381617926daf756114955c8ab156bcd4",
   "lib/server/menu-render.ts": "041e0cb69f1d0f7e987546edc4310287ec064b45607beabf64d7be2f93a30528",
   "lib/menu-classic-svg.ts": "dced4568e6f84da8642750fa7678592afa6b7b08a1cfe76fc06c515133396682",

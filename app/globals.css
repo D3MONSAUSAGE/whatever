@@ -359,3 +359,8 @@ main.shell-main:not(.studio-shell) h2 { font-family: var(--font-display); letter
 .ps-form-card > .ps-form-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-muted); }
 .seg > button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 }
+
+/* PAN-37 ticker preview: the strip holds the message twice over, so moving half its width loops seamlessly. */
+@keyframes pk-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.pk-ticker-track { animation-name: pk-ticker-scroll; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .pk-ticker-track { animation-play-state: paused; } }

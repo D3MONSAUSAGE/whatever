@@ -8,6 +8,7 @@ import { GET as listDisplays } from "../route";
 import { screenNameWarning } from "@/lib/screen-names";
 import { withLocalizedErrors } from "@/lib/server/locale";
 import { isBoardOrientation } from "@/lib/board-orientation";
+import { parseTickerBody, TICKER_NOT_READY, writeTicker } from "@/lib/server/ticker";
 
 const ORIENTATION_NOT_READY = "Screen orientation isn't available yet. Try again after the next update.";
 
@@ -28,7 +29,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request, { params
 });
 
 // Rename ({ name }), move or clear a location ({ locationId }, null clears), set how the TV is set up
-// ({ orientation: "landscape" | "portrait" }; never rotates the TV), or publish ({ mediaId }, null clears the screen).
+// ({ orientation: "landscape" | "portrait" }; never rotates the TV), set the scrolling ticker ({ ticker }, PAN-37,
+// see lib/ticker.ts; null turns it off; never bumps the content version), or publish ({ mediaId }, null clears the screen).
 // A body with mediaId ignores the rest. Fields not sent are left as they are.
 export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
@@ -63,7 +65,18 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
   const hasLocation = "locationId" in body;
   // Vertical boards (0037): written only when sent, so older clients that PATCH { name } keep it.
   const hasOrientation = "orientation" in body;
-  if (!hasName && !hasLocation && !hasOrientation) return fail("Nothing to update.", 400);
+  // Scrolling ticker (0042): written only when sent. { ticker: null } is the same as { ticker: { enabled: false } }.
+  const hasTicker = "ticker" in body;
+  if (!hasName && !hasLocation && !hasOrientation && !hasTicker) return fail("Nothing to update.", 400);
+  if (hasTicker) {
+    const parsed = parseTickerBody(body.ticker === null ? { enabled: false } : body.ticker);
+    if ("message" in parsed) return fail(parsed.message, 400);
+    if (hasName && !String(body.name).trim()) return fail("Name can't be empty.", 400);
+    const written = await writeTicker(admin.accountId, [id], parsed.ticker);
+    if (!written.ok) return written.notReady ? fail(TICKER_NOT_READY, 503) : fail("Couldn't update the screen. Try again.", 500);
+    if (!written.ids.length) return fail("Display not found.", 404);
+    if (!hasName && !hasLocation && !hasOrientation) return json({ ok: true, ticker: written.ticker });
+  }
   if (hasOrientation) {
     if (!isBoardOrientation(body.orientation)) return fail("Choose horizontal or vertical.", 400);
     // Refuse a bad rename before writing anything, so { name: "", orientation } changes nothing.
