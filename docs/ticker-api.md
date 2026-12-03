@@ -180,7 +180,7 @@ contrast ≥ 3 when on) and the same five 400 `code`s as §2–3.
   ```
   Keys are the `mediaId`s the TV already gets for playlist items / the single image (the board's published image).
   At most 100 entries.
-- Player build `2026-12-03.1` (TVs on an older build reload once after deploy, through `playerBuild`).
+- Player build `2026-12-03.2` (TVs on an older build reload once after deploy, through `playerBuild`).
 
 ### 6.4 Precedence (the player applies it as each slide or video is shown)
 
@@ -203,4 +203,27 @@ only while the TV can't reach the server (restart with no internet) and is repla
 - **Nothing.** `ticker` is an extra key on `GET /api/menus` rows; `PATCH /api/menus/:id` without `ticker` keeps it.
   The app's classic-board editor and layout-board rename/assign keep working and never clear a board's ticker.
 - Optional later (needs Francisco's approval): show/edit a board's ticker with `PATCH /api/menus/:id { ticker }`.
+
+### 6.5 Ticker boards fill the screen (PAN-40, player build `2026-12-03.2`)
+
+The reserved band leaves the board an area wider than 16:9 (1920 × 961 on a 1920 × 1080 screen). A template board
+(`content.design` set) whose ticker is **in use** (`enabled` with a message) is therefore drawn on a canvas of that
+shape, **2158 × 1080** (vertical boards: **1165 × 1920**), instead of 1920 × 1080 (1080 × 1920). The template lays itself
+out for the extra width (wider columns, a wider photo), so the picture fills the screen edge to edge above the band
+with no side bars, and the band still never covers anything. Text is not stretched or cropped.
+
+- **Only template boards with the ticker on change.** Every board with no ticker, with the ticker off, every original
+  layout and every classic board keeps its canvas and its pixels. Boards published before this change keep their old
+  image until they are published again (they still show with side bars while the ticker is on).
+- **Turning a board ticker on or off is now a real publish** (it re-draws the image and bumps the content version, so a
+  screen reloads that board once). Changing only the message, speed or colors stays ticker-only (no re-render, no restart).
+  `tickerOnly: true` is returned only for that case.
+- `GET /api/player/state` composition for a video board carries `canvasWidth`/`canvasHeight` of the canvas the **published
+  image** was drawn on (read from the stored image size), so the video zone always lines up with the picture.
+- `PATCH /api/menus/:id { ticker }` turning a ticker **off** on a ticker-canvas template board also re-draws and
+  republishes the board's full-screen image (otherwise the TV would letterbox the wide picture). Turning it **on**
+  through this call only writes the ticker: the board keeps its current image (side bars) until it is published from the
+  web editor. Flutter needs no change: `canvasWidth`/`canvasHeight` are existing optional fields.
+- **Screen ticker over a board** (a screen's own ticker, §1–5): that board's image is not drawn for the ticker, so it is
+  still fitted above the band with its own shape.
 

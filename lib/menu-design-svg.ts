@@ -9,7 +9,8 @@ import { FONT_METRICS } from "@/lib/board-font-metrics";
 import { boardFont, type BoardFontId } from "@/lib/board-fonts";
 import { designById, designVariant, isPhotoDesign, type MenuDesign } from "@/lib/menu-designs";
 import type { LayoutDocument, LayoutItem, LayoutSection, ZoneBox } from "@/lib/layout-studio";
-import { boardCanvas, orientationOf } from "@/lib/board-orientation";
+import { orientationOf } from "@/lib/board-orientation";
+import { docCanvas } from "@/lib/board-canvas";
 import {
   activeCustom, anchorFocus, emptyClips, fixedRegion, framePlacement, isItemPhotoSize, setRegionCanvas, focusPlacement, itemRegion, sectionHeadingStyle, sectionRegion, snapWeight, usesFraming, READABLE_FLOORS,
   type ActiveCustom, type BoardRegion, type ClipArea, type ItemPhotoSize, type RoleKey,
@@ -22,7 +23,7 @@ function isPortrait() { return H > W; }
 /** Run `draw` with the canvas of this document's orientation, restoring the previous one afterwards. */
 function onCanvas<T>(doc: LayoutDocument, draw: () => T): T {
   const prev = [W, H];
-  const canvas = boardCanvas(orientationOf(doc));
+  const canvas = docCanvas(doc);
   W = canvas.width; H = canvas.height;
   const prevRegions = setRegionCanvas(canvas);
   try { return draw(); } finally { W = prev[0]; H = prev[1]; setRegionCanvas(prevRegions); }
@@ -768,6 +769,11 @@ export function designVideoBox(doc: LayoutDocument): ZoneBox | null {
   const design = designById(doc.design);
   if (!design) return null;
   if (orientationOf(doc) === "portrait") return onCanvas(doc, () => portraitVideoBox(doc, design));
+  // PAN-40: a board with a ticker is drawn on the wider ticker canvas, so its video box is measured on that canvas.
+  return onCanvas(doc, () => landscapeVideoBox(doc, design));
+}
+
+function landscapeVideoBox(doc: LayoutDocument, design: MenuDesign): ZoneBox | null {
   // The owner's featured media size moves the video exactly as it moves the photo (same mediaLeft as the renderer).
   const active = activeCustom(doc);
   if (design.composition === "showcase") {

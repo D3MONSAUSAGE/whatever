@@ -7,6 +7,7 @@ import { enforceLimit, fail, json, readJson } from "@/lib/server/http";
 import { keepStoredFonts, keepStoredItemPhotos, keepStoredOrientation } from "@/lib/menu-templates";
 import { clientSupportsOrientation, ORIENTATION_UNSUPPORTED_CODE, ORIENTATION_UNSUPPORTED_MESSAGE, resolveSavedOrientation } from "@/lib/board-orientation";
 import { parseLayout } from "@/lib/layout-studio";
+import { imageIsTickerCanvas, restoreFullScreenBoard } from "@/lib/server/layout-boards";
 import { PUBLISH_MAX_PER_USER, PUBLISH_RATE_MESSAGE, PUBLISH_WINDOW_SECONDS, UPLOAD_MAX_PER_USER, UPLOAD_RATE_MESSAGE, UPLOAD_WINDOW_SECONDS } from "@/lib/server/limits";
 import { MENUS_UNAVAILABLE, checkMenuPhoto, isMissingSchema, keepOwnItemPhotos, menuView, parseMenuBody, rerenderMenu, type MenuRow } from "@/lib/server/menus";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -82,6 +83,10 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
       const content = keep ? { ...rest, ticker: keep } : rest;
       const synced = await db().from("menus").update({ content }).eq("id", row.id).eq("account_id", accountId);
       if (synced.error) return fail("Couldn't update the menu.", 500);
+      // PAN-40: a template board drawn for the ticker gets its full-screen image back when the ticker is turned off.
+      if (!(ticker && ticker.enabled && ticker.message) && row.media_id && await imageIsTickerCanvas(accountId, String(row.media_id))) {
+        await restoreFullScreenBoard(accountId, row.id, String(row.name ?? ""), content);
+      }
     }
     return { ticker: written.ticker };
   }

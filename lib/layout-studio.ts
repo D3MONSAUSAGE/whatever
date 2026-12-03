@@ -4,6 +4,7 @@ import { documentTicker, type TickerSettings } from "@/lib/ticker";
 import { boardFont, FONT_CHOICE_ERROR, isBoardFont, widthScaleForFamily, type BoardFontId } from "@/lib/board-fonts";
 import { MENU_LIMITS } from "@/lib/menu-templates";
 import { boardCanvas, LANDSCAPE_CANVAS, orientationField, orientationOf, PORTRAIT_CANVAS, type BoardOrientation } from "@/lib/board-orientation";
+import { docCanvas } from "@/lib/board-canvas";
 import { sectionShows, shownSections } from "@/lib/menu-fields";
 import { isDesignId, isStockPhoto, type StockPhotoId } from "@/lib/menu-designs";
 import { designSvg, designSvgWithReport, designVideoBox, safeDesignHref, type DesignArt } from "@/lib/menu-design-svg";
@@ -767,7 +768,7 @@ export function playerComposition(doc: LayoutDocument, fallbackUrl: string, vide
   // The box always comes from the template and its proportions. A box on the document is ignored.
   const box = mediaVideoBox(doc);
   if (!box) return null;
-  const canvas = boardCanvas(orientationOf(doc));
+  const canvas = docCanvas(doc);
   return {
     layoutVersion: 1,
     fallbackUrl,

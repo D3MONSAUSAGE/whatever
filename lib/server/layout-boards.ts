@@ -6,6 +6,8 @@ import { UNREADY_MEDIA_MESSAGE } from "@/lib/server/media-ready-guard";
 import { BUCKET, db } from "@/lib/server/supabase";
 import { ORIENTATION_UNSUPPORTED_CODE, ORIENTATION_UNSUPPORTED_MESSAGE, resolveSavedOrientation } from "@/lib/board-orientation";
 import { readTicker, sameTickerSettings, type TickerSettings } from "@/lib/ticker";
+import { usesTickerCanvas } from "@/lib/board-canvas";
+import { isTickerCanvasSize } from "@/lib/board-orientation";
 import { parseTickerBody, writeMenuTicker } from "@/lib/server/ticker";
 function libraryKind(kind: unknown, mime: string): "image" | "video" | null {
   if (kind === "video") return "video";
@@ -178,6 +180,7 @@ export async function saveLayoutForAccount(accountId: string, body: {
     const stored = parseLayout(storedContent);
     if (incoming.ok && stored.ok && !sameTickerSettings(incoming.value.ticker, publishedTicker)
       && layoutWithoutTicker(incoming.value) === layoutWithoutTicker(stored.value)
+      && await drawnForCanvas(accountId, previousMediaId, incoming.value)
       && await onPlaylist(accountId, playlistId, previousMediaId)) {
       const name = (body.name || incoming.value.title || "Menu").slice(0, 80);
       const updated = await db().from("menus").update({ name, content: incoming.value, updated_at: new Date().toISOString() }).eq("id", menuId).eq("account_id", accountId);
@@ -265,6 +268,36 @@ export async function saveLayoutForAccount(accountId: string, body: {
 function layoutWithoutTicker(doc: LayoutDocument): string {
   const { ticker: _ticker, ...rest } = doc;
   return JSON.stringify(rest);
+}
+
+/**
+ * PAN-40: a template board with its ticker on is drawn on a wider canvas (lib/board-canvas.ts), so turning the ticker
+ * on or off changes the picture and needs a real publish. True when the image on the screens already has the canvas
+ * this document needs, which is when a ticker-only change (message, speed, colors) may skip the re-render. An image
+ * with no recorded size counts as the usual canvas.
+ */
+export async function drawnForCanvas(accountId: string, mediaId: string, doc: LayoutDocument): Promise<boolean> {
+  return (await imageIsTickerCanvas(accountId, mediaId)) === usesTickerCanvas(doc);
+}
+
+/** True when the stored image was drawn on the ticker canvas (from its recorded pixel size; unknown = no). */
+export async function imageIsTickerCanvas(accountId: string, mediaId: string): Promise<boolean> {
+  const row = await db().from("media").select("width, height").eq("id", mediaId).eq("account_id", accountId).maybeSingle();
+  if (row.error || !row.data) return false;
+  return isTickerCanvasSize(Number(row.data.width), Number(row.data.height));
+}
+
+/**
+ * PAN-40: a ticker turned OFF through the API (PATCH /api/menus/:id { ticker }) on a template board whose image was
+ * drawn for the ticker must get its full-screen image back, or the TV would letterbox the wide picture. Re-draws
+ * and republishes the board the same way the web editor's Publish does. Returns false when it couldn't (the ticker
+ * itself is still saved by the caller).
+ */
+export async function restoreFullScreenBoard(accountId: string, menuId: string, name: string, content: unknown): Promise<boolean> {
+  const parsed = parseLayout(content);
+  if (!parsed.ok || !parsed.value.design || usesTickerCanvas(parsed.value)) return false;
+  const saved = await saveLayoutForAccount(accountId, { menuId, name, mode: "publish", document: parsed.value, orientationCapable: true });
+  return saved.status === 200;
 }
 
 /** True when this image is a published row of the board's playlist (no unpublished draft image is pending). */
