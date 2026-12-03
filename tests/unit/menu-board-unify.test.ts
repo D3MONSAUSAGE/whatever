@@ -224,12 +224,12 @@ describe("remaining in-app Layout Studio links and copy", () => {
     const screens = readFileSync("components/my-screens.tsx", "utf8");
     expect(screens).toContain("unifiedEditorPath({ screen: display.id, isNew: true })");
     expect(screens).toContain('t("screens.openMenus")'); // I18N-2
-    expect(en["screens.openMenus"]).toBe("open Menu boards");
+    expect(en["screens.openMenus"]).toBe("open Digital Boards");
     expect(screens).not.toContain("/dashboard/media/layout-studio?screen=");
     expect(screens).not.toContain("open Layout Studio");
     const picker = readFileSync("components/content-picker.tsx", "utf8");
     expect(picker).toContain('"cp.noLayouts"'); // I18N-3
-    expect(en["cp.noLayouts"]).toContain("publish it from Menu boards.");
+    expect(en["cp.noLayouts"]).toContain("publish it from Digital Boards.");
     expect(picker).not.toContain("publish it from Layout Studio");
   });
 });

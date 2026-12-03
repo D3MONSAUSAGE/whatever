@@ -176,8 +176,8 @@ const contentFixture = {
   recent: [
     { id: "media-lunch", name: "demo-cafe-lunch.png", href: "/dashboard/media", kind: "media" as const, kindLabel: "Media" },
     { id: "media-clip", name: "demo-cafe-specials.mp4", href: "/dashboard/media", kind: "media" as const, kindLabel: "Media" },
-    { id: "board-lunch", name: "Demo Café lunch board", href: "/dashboard/media/menus?board=board-lunch", kind: "menus" as const, kindLabel: "Menu boards" },
-    { id: "menu-dinner", name: "Demo Café dinner menu", href: "/dashboard/media/menus?board=menu-dinner", kind: "menus" as const, kindLabel: "Menu boards" },
+    { id: "board-lunch", name: "Demo Café lunch board", href: "/dashboard/media/menus?board=board-lunch", kind: "menus" as const, kindLabel: "Digital boards" },
+    { id: "menu-dinner", name: "Demo Café dinner menu", href: "/dashboard/media/menus?board=menu-dinner", kind: "menus" as const, kindLabel: "Digital boards" },
     { id: "promo-happy", name: "Happy hour", href: "/dashboard/media/promos?promo=promo-happy", kind: "promotions" as const, kindLabel: "Promotions" },
     { id: "promo-deal", name: "2 tacos + drink", href: "/dashboard/media/promos?promo=promo-deal", kind: "promotions" as const, kindLabel: "Promotions" },
     { id: "pl-lunch", name: "Lunch loop", href: "/dashboard/playlists/pl-lunch", kind: "playlists" as const, kindLabel: "Playlists" },

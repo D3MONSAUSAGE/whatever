@@ -53,7 +53,7 @@ describe("content landing categories", () => {
     ];
     expect(recentFor(items, "menus").map((item) => item.name)).toEqual(["Lunch board"]);
     expect(recentFor(items, "promotions").map((item) => item.name)).toEqual(["Happy hour"]);
-    expect(kindLabel("menus")).toBe("Menu boards");
+    expect(kindLabel("menus")).toBe("Digital boards");
     expect(kindLabel("promotions")).toBe("Promotions");
   });
 
@@ -61,14 +61,14 @@ describe("content landing categories", () => {
     const html = renderToStaticMarkup(createElement(ContentHub, {
       fixture: {
         recent: [
-          { id: "m1", name: "Lunch board", href: "/dashboard/media/menus?board=m1", kind: "menus", kindLabel: "Menu boards" },
+          { id: "m1", name: "Lunch board", href: "/dashboard/media/menus?board=m1", kind: "menus", kindLabel: "Digital boards" },
           { id: "p1", name: "Happy hour", href: "/dashboard/media/promos?promo=p1", kind: "promotions", kindLabel: "Promotions" },
         ],
       },
     }));
     expect(html).not.toContain("Menus and layouts");
     expect(html).not.toContain("Use the tabs above");
-    expect(html).toContain("Menu boards");
+    expect(html).toContain("Digital boards");
     expect(html).toContain("Promotions");
     expect(html).toContain("A full-screen menu or layout for your TVs.");
     expect(html).toContain("A special, deal or happy-hour slide");
@@ -79,7 +79,7 @@ describe("content landing categories", () => {
     expect(html).not.toContain("layout-picker");
     expect(html).toContain("Lunch board");
     expect(html).toContain("Happy hour");
-    expect(html).toContain("aria-label=\"Recent Menu boards\"");
+    expect(html).toContain("aria-label=\"Recent Digital boards\"");
     expect(html).toContain("aria-label=\"Recent Promotions\"");
     expect(html).toContain("page-header-compact");
     expect(html).toContain("Create something new, or open what you already have.");

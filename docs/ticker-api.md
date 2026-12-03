@@ -1,7 +1,8 @@
-# Scrolling ticker (PAN-37): API contract
+# Scrolling ticker (PAN-37 screen ticker, PAN-38 board ticker): API contract
 
-Status: approved by Gother for Flutter compatibility (with the three polish notes below applied). Everything below is **additive**. No existing field, route or behavior changes.
-Source of truth in code: `lib/ticker.ts` (types, limits, validation), migration `supabase/migrations/0042_display_ticker.sql`.
+Status: §1–5 (screen ticker, PAN-37) approved by Gother for Flutter compatibility (with the three polish notes applied).
+**§6 (board ticker, PAN-38) is new and awaiting Gother's review.** Everything below is **additive**. No existing field, route or behavior changes.
+Source of truth in code: `lib/ticker.ts` (types, limits, validation, precedence), migrations `supabase/migrations/0042_display_ticker.sql` (screens) and `supabase/migrations/0043_menu_ticker.sql` (boards).
 
 ## 1. Where the setting lives
 
@@ -127,3 +128,70 @@ Other responses keep their existing codes: `not_found` (404 screen/group), `vali
 - Optional, only if Francisco approves separately: a settings UI in the Manage screen dialog using
   `PATCH /api/displays/:id { ticker }` and `POST /api/screen-groups/:id/settings { ticker }`, with the limits above
   (200 code points, enum speed, `#rrggbb`, contrast ≥ 3 when on) and the error `code`s above.
+
+## 6. Board ticker (PAN-38, new, for review)
+
+A menu board (the web "Digital Boards" section; the route is still `/dashboard/media/menus` and every API name is
+unchanged) can carry its own ticker. Same object, same rules (200 code points, `slow|normal|fast`, `#rrggbb`,
+contrast ≥ 3 when on) and the same five 400 `code`s as §2–3.
+
+### 6.1 Where it lives
+
+| copy | where | written by | read by |
+|---|---|---|---|
+| **Published** (what TVs show) | `menus.ticker` (jsonb, nullable, migration 0043) | Publish (web editor), `POST /api/menus`, `PATCH /api/menus/:id` with `ticker` | TVs, `GET /api/menus` |
+| **Working copy** (template/layout boards only) | `ticker` key inside the board document (`menus.content`, `layoutVersion: 1`) | Save draft and Publish (`POST /api/layout-studio`) | the web editor |
+
+- `null` / absent = the board adds no ticker. Every existing board, every template and every new board starts that way.
+  A ticker that is off **and** has no message is dropped (the document has no `ticker` key), so a board that never used
+  it saves byte-for-byte as before.
+- Why not only in the content: a draft must not reach TVs (the draft/published split already exists for the board
+  image), classic boards' content is edited by older clients that would strip unknown keys, and a ticker change must not
+  re-render the board image or bump `contentVersion` (that would reload media on every screen showing the board).
+- Not drawn into the board image (PNG). Not part of `contentVersion`.
+
+### 6.2 Management API (additive)
+
+- `GET /api/menus` and `GET /api/menus/:id`: each board gains `ticker: <object> | null` (published copy, with `updatedAt`).
+  Template/layout boards also have `content.ticker` when one is in use.
+- `POST /api/menus` (classic create): optional `ticker` (object). Omitted = none.
+- `PATCH /api/menus/:id`: optional `ticker` (object, or `null` to remove it). Written only when the key is sent, so a
+  client that doesn't know about it (the current Flutter app) never changes it.
+  - `{ "ticker": {...} }` **alone**: writes the published ticker (and, for a template/layout board, the working copy).
+    No re-render, no image swap, no content-version bump. 200 `{ id, mediaId, playlistId, ticker }`.
+  - Together with `name`/`content`/`displayIds`: the existing save runs first; the ticker is written after it succeeds.
+  - 400 with the §3 codes; 503 `"The ticker isn't available yet..."` when only `ticker` is sent and 0043 isn't applied.
+- `POST /api/layout-studio` (web editor): `document.ticker` is validated (400 + code). `mode: "draft"` stores only the
+  working copy. `mode: "publish"` also writes `menus.ticker`. When the **only** difference from what is already on the
+  screens is the ticker, the board image is left alone and the answer carries `tickerOnly: true` (additive).
+- `POST /api/displays/publish`, `PATCH /api/displays/:id`, screen groups: unchanged.
+
+### 6.3 How TVs get it
+
+- Same poll, `GET /api/player/state`. New optional key, only while the screen's own ticker is **off** and at least one
+  board in the account has its ticker on (otherwise absent, so payloads stay byte-identical):
+  ```json
+  "boardTickers": { "<board image mediaId>": { "message": "...", "speed": "normal", "pixelsPerSecond": 150,
+                     "textColor": "#ffffff", "backgroundColor": "#7a1f1f", "heightRatio": 0.085, "updatedAt": "..." } }
+  ```
+  Keys are the `mediaId`s the TV already gets for playlist items / the single image (the board's published image).
+  At most 100 entries.
+- Player build `2026-12-03.1` (TVs on an older build reload once after deploy, through `playerBuild`).
+
+### 6.4 Precedence (the player applies it as each slide or video is shown)
+
+1. The screen's own ticker (`displays.ticker`, §1–5) is on → it shows, whatever is playing.
+2. Otherwise, the item on screen is a board image listed in `boardTickers` → that board's ticker shows.
+3. Otherwise → no band, full screen.
+
+So in a playlist, the band appears with the board's slide and goes away when the playlist moves to a video, an image or
+a board without a ticker (unless the screen's own ticker is on). Switching only re-fits the picture above or into the
+band; nothing is reloaded and a playing video keeps its position. Same reserved band, sizes and overscan padding as §4.
+The TV remembers the last `boardTickers` locally, like the screen ticker.
+
+### 6.5 What the Flutter app needs
+
+- **Nothing.** `ticker` is an extra key on `GET /api/menus` rows; `PATCH /api/menus/:id` without `ticker` keeps it.
+  The app's classic-board editor and layout-board rename/assign keep working and never clear a board's ticker.
+- Optional later (needs Francisco's approval): show/edit a board's ticker with `PATCH /api/menus/:id { ticker }`.
+

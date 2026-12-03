@@ -5,6 +5,8 @@ import { imageBytes } from "@/lib/server/brand";
 import { UNREADY_MEDIA_MESSAGE } from "@/lib/server/media-ready-guard";
 import { BUCKET, db } from "@/lib/server/supabase";
 import { ORIENTATION_UNSUPPORTED_CODE, ORIENTATION_UNSUPPORTED_MESSAGE, resolveSavedOrientation } from "@/lib/board-orientation";
+import { readTicker, sameTickerSettings, type TickerSettings } from "@/lib/ticker";
+import { parseTickerBody, writeMenuTicker } from "@/lib/server/ticker";
 function libraryKind(kind: unknown, mime: string): "image" | "video" | null {
   if (kind === "video") return "video";
   if (kind === "presentation") return null;
@@ -115,7 +117,12 @@ export async function saveLayoutForAccount(accountId: string, body: {
 }) {
   if (!layoutStudioEnabled()) return { status: 404 as const, error: "Not found" };
   if (body.mode !== "draft" && body.mode !== "publish") return { status: 400 as const, error: "Choose draft or publish." };
-  const doc = body.document && typeof body.document === "object" ? body.document as { imageMediaId?: string; videoMediaId?: string } : {};
+  const doc = body.document && typeof body.document === "object" ? body.document as { imageMediaId?: string; videoMediaId?: string; ticker?: unknown } : {};
+  // PAN-38: the board's ticker is checked with the same rules as a screen's (lib/ticker.ts) before anything is written.
+  if (doc.ticker !== undefined && doc.ticker !== null) {
+    const ticker = parseTickerBody(doc.ticker);
+    if ("message" in ticker) return { status: 400 as const, error: ticker.message, code: ticker.code };
+  }
   // Every file the board draws is checked against this account: main photo, video, item photos and logo.
   const parsedForIds = parseLayout(body.document);
   const extra = parsedForIds.ok ? extraImageIds(parsedForIds.value) : [];
@@ -137,13 +144,17 @@ export async function saveLayoutForAccount(accountId: string, body: {
   let playlistId: string | null = null;
   let menuId = body.menuId || null;
   let storedContent: unknown = null;
+  // PAN-38: the board's published ticker (menus.ticker, 0043). undefined = the column isn't there yet.
+  let publishedTicker: TickerSettings | null | undefined;
   if (menuId) {
-    const row = await db().from("menus").select("id, media_id, playlist_id, content").eq("id", menuId).eq("account_id", accountId).maybeSingle();
+    const withTicker = await db().from("menus").select("id, media_id, playlist_id, content, ticker").eq("id", menuId).eq("account_id", accountId).maybeSingle();
+    const row = withTicker.error ? await db().from("menus").select("id, media_id, playlist_id, content").eq("id", menuId).eq("account_id", accountId).maybeSingle() : withTicker;
     if (row.error) return { status: 500 as const, error: "Couldn't open that menu." };
     if (!row.data) return { status: 404 as const, error: "That menu isn't in this account." };
     previousMediaId = row.data.media_id ? String(row.data.media_id) : null;
     playlistId = row.data.playlist_id ? String(row.data.playlist_id) : null;
     storedContent = row.data.content ?? null;
+    if (!withTicker.error) publishedTicker = readTicker((row.data as { ticker?: unknown }).ticker);
   }
   // Vertical boards (t413u): an older client may not save content to a portrait board, and a client that omits
   // `orientation` keeps the stored one, so nothing can silently turn a vertical board horizontal.
@@ -152,6 +163,23 @@ export async function saveLayoutForAccount(accountId: string, body: {
   const document = body.document && typeof body.document === "object" && !Array.isArray(body.document)
     ? { ...(body.document as Record<string, unknown>), orientation: orientation.orientation }
     : body.document;
+  // PAN-38: publishing a change to the ticker only (the rest of the board is exactly what is already on the screens)
+  // writes the ticker and the working copy, and leaves the board image alone: no re-render, no image swap, no content
+  // version bump, so nothing playing restarts. Any other change (or no change at all) publishes as before.
+  if (body.mode === "publish" && menuId && playlistId && previousMediaId && publishedTicker !== undefined) {
+    const incoming = parseLayout(document);
+    const stored = parseLayout(storedContent);
+    if (incoming.ok && stored.ok && !sameTickerSettings(incoming.value.ticker, publishedTicker)
+      && layoutWithoutTicker(incoming.value) === layoutWithoutTicker(stored.value)
+      && await onPlaylist(accountId, playlistId, previousMediaId)) {
+      const name = (body.name || incoming.value.title || "Menu").slice(0, 80);
+      const updated = await db().from("menus").update({ name, content: incoming.value, updated_at: new Date().toISOString() }).eq("id", menuId).eq("account_id", accountId);
+      if (updated.error) return { status: 500 as const, error: "Couldn't save the board." };
+      const written = await writeMenuTicker(accountId, menuId, incoming.value.ticker ?? null);
+      if (!written.ok) return { status: 500 as const, error: "Couldn't save the board." };
+      return { status: 200 as const, menuId, swapped: false, tickerOnly: true };
+    }
+  }
   const saved = await applyLayoutSave({
     enabled: true,
     accountId,
@@ -215,7 +243,27 @@ export async function saveLayoutForAccount(accountId: string, body: {
     },
   });
   if (!saved.ok) return { status: 400 as const, error: saved.error };
+  // PAN-38: Publish also publishes the board's ticker (a draft never does). Skipped when neither side has one, and
+  // when 0043 is missing, so boards without a ticker publish exactly as before.
+  if (body.mode === "publish" && menuId && publishedTicker !== undefined && (saved.document.ticker || publishedTicker)) {
+    await writeMenuTicker(accountId, menuId, saved.document.ticker ?? null);
+  } else if (body.mode === "publish" && menuId && publishedTicker === undefined && !body.menuId && saved.document.ticker) {
+    // A new board: its row was just created, so the column state is unknown until we try (0043 missing = no-op).
+    await writeMenuTicker(accountId, menuId, saved.document.ticker);
+  }
   return { status: 200 as const, menuId, swapped: saved.swapped };
+}
+
+/** The board without its ticker, for "did anything but the ticker change". parseLayout output has a fixed key order. */
+function layoutWithoutTicker(doc: LayoutDocument): string {
+  const { ticker: _ticker, ...rest } = doc;
+  return JSON.stringify(rest);
+}
+
+/** True when this image is a published row of the board's playlist (no unpublished draft image is pending). */
+async function onPlaylist(accountId: string, playlistId: string, mediaId: string): Promise<boolean> {
+  const rows = await db().from("playlist_items").select("id").eq("account_id", accountId).eq("playlist_id", playlistId).eq("media_id", mediaId).eq("kind", "published").limit(1);
+  return !rows.error && (rows.data ?? []).length > 0;
 }
 
 /**

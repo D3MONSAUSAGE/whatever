@@ -12,6 +12,8 @@ import { MENUS_UNAVAILABLE, checkMenuPhoto, isMissingSchema, keepOwnItemPhotos, 
 import { withLocalizedErrors } from "@/lib/server/locale";
 import { PUBLISH_SCREEN_LIMIT, screensForMenuPublish } from "@/lib/server/menu-screens";
 import { noteMenuSaved } from "@/lib/server/onboarding-hooks";
+import { parseTickerBody, TICKER_NOT_READY, writeMenuTicker } from "@/lib/server/ticker";
+import { documentTicker, type TickerSettings } from "@/lib/ticker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,9 +59,38 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
   // Adding screens never removes the ones already showing this board unless the client asks for exactly this set.
   const replace = body.replace === true;
   if (!parsed.ok) return fail(parsed.error, 400);
+  // PAN-38: the board's ticker ({ ticker }, lib/ticker.ts; null removes it). Written only when sent, so clients that
+  // don't know about it never change it. It is the published ticker: TVs show it while this board is on screen.
+  const hasTicker = "ticker" in body;
+  const tickerBody = hasTicker ? parseTickerBody(body.ticker) : null;
+  if (tickerBody && "message" in tickerBody) return fail(tickerBody.message, 400, tickerBody.code);
+  const ticker: TickerSettings | null = tickerBody && "ticker" in tickerBody ? tickerBody.ticker : null;
   const found = await load(admin.accountId, id);
   if (found.error) return found.error;
   const row = found.row;
+  const layoutBoard = parseLayout(row.content).ok;
+  const onlyTicker = hasTicker && parsed.value.name === undefined && parsed.value.content === undefined && parsed.value.template === undefined && parsed.value.displayIds === undefined;
+  /** Writes the ticker (and a web-editor board's working copy). Nothing is re-rendered, no image is swapped and no
+   * content version changes, so TVs apply it on their next poll without restarting what they play. */
+  const accountId = admin.accountId;
+  async function saveTicker(): Promise<Response | { ticker: TickerSettings | null }> {
+    const written = await writeMenuTicker(accountId, row.id, ticker);
+    if (!written.ok) return written.notReady ? fail(TICKER_NOT_READY, 503) : fail("Couldn't update the menu.", 500);
+    if (layoutBoard) {
+      const keep = documentTicker(ticker);
+      const { ticker: _old, ...rest } = (row.content ?? {}) as Record<string, unknown>;
+      const content = keep ? { ...rest, ticker: keep } : rest;
+      const synced = await db().from("menus").update({ content }).eq("id", row.id).eq("account_id", accountId);
+      if (synced.error) return fail("Couldn't update the menu.", 500);
+    }
+    return { ticker: written.ticker };
+  }
+  if (onlyTicker) {
+    const done = await saveTicker();
+    if (done instanceof Response) return done;
+    return json({ id, mediaId: row.media_id, playlistId: row.playlist_id, ticker: done.ticker });
+  }
+
   // Screens to publish to, worked out before anything is written so a refusal changes nothing. They include the
   // screens already showing this board (publish_playlist clears any screen it isn't given), unless replace is true.
   let targets: string[] | null = null;
@@ -87,6 +118,10 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
       if (pubLimited) return pubLimited;
       kept = await publishTo(admin.accountId, row.playlist_id, targets);
     }
+    if (hasTicker) {
+      const done = await saveTicker();
+      if (done instanceof Response) return done;
+    }
     return json({ id, mediaId: row.media_id, playlistId: row.playlist_id, published: kept });
   }
   // Vertical boards (t413u): an older client may not save content to a portrait board (rename and screens still work),
@@ -108,6 +143,10 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
   const result = await rerenderMenu(admin.accountId, row, parsed.value);
   if (!("ok" in result)) return fail(result.error, result.status);
   const { mediaId, playlistId } = result;
+  if (hasTicker) {
+    const done = await saveTicker();
+    if (done instanceof Response) return done;
+  }
   // Onboarding v2: the board is saved; stamps "first menu" after the response (never affects this save).
   noteMenuSaved(req, admin.accountId, parsed.value.content ?? row.content);
 

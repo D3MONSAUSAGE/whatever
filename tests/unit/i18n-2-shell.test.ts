@@ -13,7 +13,7 @@ describe("I18N-2: dashboard shell nav through t()", () => {
     }
   });
   it("Spanish follows the glossary and fits the phone bar", () => {
-    expect(MAIN_NAV.map((i) => es(i.labelKey))).toEqual(["Mis pantallas", "Menús digitales", "Archivos", "Listas de reproducción", "Horarios", "Cuenta"]);
+    expect(MAIN_NAV.map((i) => es(i.labelKey))).toEqual(["Mis pantallas", "Letreros digitales", "Archivos", "Listas de reproducción", "Horarios", "Cuenta"]);
     for (const item of MAIN_NAV) expect(es(item.shortKey ?? item.labelKey).length).toBeLessThanOrEqual(9);
     expect(es("dash.nav.brandKit")).toBe("Kit de marca");
     expect(es("dash.signOut")).toBe("Cerrar sesión");

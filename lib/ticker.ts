@@ -147,3 +147,52 @@ export function playerTicker(raw: unknown): PlayerTicker | null {
     updatedAt: t.updatedAt ?? null,
   };
 }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * PAN-38 board ticker. A menu board can carry its own ticker, saved with the board.
+ *
+ * - Working copy: `ticker` inside the board document (menus.content, template and layout boards), saved by draft and
+ *   publish alike, so a draft never reaches a TV. Classic full-screen boards keep only the published copy.
+ * - Published copy: `menus.ticker` (jsonb, nullable, migration 0043), written on Publish (classic: every save). TVs
+ *   read only this one. It is not part of the board image or the content version: a ticker-only change never
+ *   re-renders the board, never swaps its image and never restarts playback.
+ * - On a TV: the screen's own ticker (displays.ticker) wins when it is on. Otherwise the ticker of the board that is
+ *   on screen right now. Any other slide or video (or a board without a ticker) shows no band and the full screen.
+ * ------------------------------------------------------------------------------------------------------------------ */
+
+/** What GET /api/player/state sends as `boardTickers`: board image media id → ticker (only boards whose ticker is on). */
+export type PlayerBoardTickers = Record<string, PlayerTicker>;
+/** At most this many boards are sent to one TV (an account has at most 100 boards). */
+export const BOARD_TICKERS_MAX = 100;
+
+/**
+ * Board document `ticker` → the value to keep in the document, or undefined to leave the key out. A ticker that is
+ * off with no message is dropped, so a board that never used it (every existing board and template) is unchanged.
+ */
+export function documentTicker(raw: unknown): TickerSettings | undefined {
+  const t = readTicker(raw);
+  if (!t) return undefined;
+  if (!t.enabled && !t.message) return undefined;
+  const { updatedAt: _ignored, ...rest } = t;
+  return rest;
+}
+
+/** Same ticker, ignoring updatedAt. */
+export function sameTickerSettings(a: TickerSettings | null | undefined, b: TickerSettings | null | undefined): boolean {
+  const x = a ? readTicker(a) : null, y = b ? readTicker(b) : null;
+  const on = (t: TickerSettings | null) => Boolean(t && (t.enabled || t.message));
+  if (!on(x) && !on(y)) return true;
+  if (!x || !y) return false;
+  return x.enabled === y.enabled && x.message === y.message && x.speed === y.speed && x.textColor === y.textColor && x.backgroundColor === y.backgroundColor;
+}
+
+/**
+ * The precedence rule (mirrors public/player.html): the screen's own ticker when it is on, else the ticker of the
+ * board on screen (by its image media id), else none.
+ */
+export function effectiveTicker(screen: PlayerTicker | null | undefined, boards: PlayerBoardTickers | null | undefined, shownMediaId: string | null | undefined): { ticker: PlayerTicker | null; source: "screen" | "board" | null } {
+  if (screen && screen.message) return { ticker: screen, source: "screen" };
+  const board = shownMediaId && boards ? boards[shownMediaId] : undefined;
+  if (board && board.message) return { ticker: board, source: "board" };
+  return { ticker: null, source: null };
+}

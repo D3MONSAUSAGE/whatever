@@ -38,7 +38,7 @@ export const CONTENT_CATEGORIES: ContentCategory[] = [
   },
   {
     id: "menus",
-    title: "Menu boards",
+    title: "Digital boards",
     href: "/dashboard/media/menus",
     createHref: "/dashboard/media/menus?new=1",
     createLabel: "Create menu board",
@@ -77,7 +77,7 @@ export type ContentHubFixture = {
 
 const KIND_LABEL: Record<ContentCategoryId, string> = {
   media: "Media",
-  menus: "Menu boards",
+  menus: "Digital boards",
   promotions: "Promotions",
   playlists: "Playlists",
   presentations: "Presentations",

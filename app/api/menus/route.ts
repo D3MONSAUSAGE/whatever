@@ -8,6 +8,7 @@ import { clientSupportsOrientation, resolveSavedOrientation } from "@/lib/board-
 import { MAX_MENUS, MENUS_UNAVAILABLE, checkMenuPhoto, dropMenuImage, keepOwnItemPhotos, isMissingSchema, menuView, parseMenuBody, storeMenuImage, type MenuInput, type MenuRow } from "@/lib/server/menus";
 import { withLocalizedErrors } from "@/lib/server/locale";
 import { noteMenuSaved } from "@/lib/server/onboarding-hooks";
+import { parseTickerBody, writeMenuTicker } from "@/lib/server/ticker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,9 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   const parsed = parseMenuBody(body);
   if (!parsed.ok) return fail(parsed.error, 400);
   const input = parsed.value as MenuInput;
+  // PAN-38: optional board ticker ({ ticker }, lib/ticker.ts), checked before anything is drawn or stored.
+  const tickerBody = "ticker" in body ? parseTickerBody(body.ticker) : null;
+  if (tickerBody && "message" in tickerBody) return fail(tickerBody.message, 400, tickerBody.code);
   // Vertical boards (t413u): only a portrait-capable client creates a vertical board; older clients create landscape.
   const orientation = resolveSavedOrientation({ incoming: body.content, stored: null, capable: clientSupportsOrientation(req) });
   if (orientation.ok) input.content = keepStoredOrientation(input.content, orientation.orientation);
@@ -65,6 +69,8 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
     media_id: mediaId, playlist_id: playlistId, updated_at: new Date().toISOString(),
   }).select("id").single();
   if (row.error) return fail("Couldn't create the menu.", 500);
+  // A classic save is a publish, so this is the board's published ticker (0043 missing: skipped).
+  if (tickerBody && "ticker" in tickerBody && tickerBody.ticker) await writeMenuTicker(admin.accountId, String(row.data.id), tickerBody.ticker);
   // Onboarding v2: the board is saved; stamps "first menu" after the response (never affects this save).
   noteMenuSaved(req, admin.accountId, input.content);
 

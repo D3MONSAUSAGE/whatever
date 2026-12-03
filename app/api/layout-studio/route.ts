@@ -44,7 +44,8 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
     if ("error" in saved && saved.status !== 200) return fail(saved.error, saved.status, "code" in saved ? saved.code : undefined);
     // Onboarding v2: draft or publish both count once saved; stamps after the response, never affects the save.
     noteMenuSaved(req, admin.accountId, body.document);
-    return json({ menuId: saved.menuId, swapped: saved.swapped });
+    // tickerOnly (PAN-38, additive): only the board's ticker changed, so the board image was left as it is.
+    return json({ menuId: saved.menuId, swapped: saved.swapped, ...("tickerOnly" in saved && saved.tickerOnly ? { tickerOnly: true } : {}) });
   } catch (err) {
     console.error("layout-studio save failed", err instanceof Error ? err.message : "unknown");
     const message = err instanceof Error && err.message.startsWith("Couldn't") ? err.message : "Couldn't save the board.";
