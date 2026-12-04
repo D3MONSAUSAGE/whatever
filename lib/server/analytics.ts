@@ -13,6 +13,8 @@ export type DisplayRow = {
   name: string;
   created_at: string;
   last_seen_at: string | null;
+  /** PAN-42: null = no TV has collected a token for this screen (never paired, or just unpaired). */
+  token_hash?: string | null;
   location_id: string | null;
   assigned_media_id: string | null;
   assigned_playlist_id: string | null;
@@ -31,12 +33,24 @@ export function isOnline(lastSeenAt: string | null, now = Date.now()) {
   return !Number.isNaN(seen) && now - seen < ONLINE_MS;
 }
 
+/**
+ * PAN-42: how many screens are online, offline, or have no TV connected (never paired, or just unpaired).
+ * The three always add up to the total and match My Screens. An unpaired screen's old last_seen_at is not a live player.
+ * A row without token_hash (older callers) counts as paired.
+ */
+export function presenceCounts(displays: Pick<DisplayRow, "last_seen_at" | "token_hash">[], now = Date.now()) {
+  const noTv = (d: (typeof displays)[number]) => !d.last_seen_at || d.token_hash === null;
+  const online = displays.filter((d) => !noTv(d) && isOnline(d.last_seen_at, now)).length;
+  const neverConnected = displays.filter(noTv).length;
+  return { total: displays.length, online, offline: displays.length - online - neverConnected, neverConnected };
+}
+
 export async function loadDisplays(accountId: string): Promise<DisplayRow[] | Err> {
   const rows: DisplayRow[] = [];
   for (let from = 0; from < 50_000; from += PAGE) {
     const r = await db()
       .from("displays")
-      .select("id, name, created_at, last_seen_at, location_id, assigned_media_id, assigned_playlist_id, content_version, confirmed_version, confirmed_at")
+      .select("id, name, created_at, last_seen_at, token_hash, location_id, assigned_media_id, assigned_playlist_id, content_version, confirmed_version, confirmed_at")
       .eq("account_id", accountId)
       .eq("status", "active")
       .order("created_at")

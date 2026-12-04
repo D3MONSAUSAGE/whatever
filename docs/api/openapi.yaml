@@ -1993,7 +1993,7 @@ paths:
 
         Milestone B: every 200 body also carries `pollMs`, the interval the
         server asks the TV to poll at (default 30000, set by `PLAYER_POLL_MS`,
-        clamped 5000–120000). Players older than this field ignore it and keep
+        clamped 5000–45000, so it is never longer than the 90 s online window). Players older than this field ignore it and keep
         polling every 10 seconds. The current player also polls just after
         `nextTransitionAt`, so schedule switches stay on time.
       operationId: playerState
