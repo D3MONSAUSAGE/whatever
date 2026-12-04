@@ -37,7 +37,7 @@ Media egress after B at 500 screens: ~25 GB/month, inside Supabase Pro's 250 GB.
 
 ## What changed
 
-- **Smarter polling.** The server tells the TV how often to poll (`pollMs`, default 30 s, env `PLAYER_POLL_MS`, 5–120 s). The TV also wakes just after a scheduled switch (`nextTransitionAt`), so schedules stay on time. Old players ignore the field.
+- **Smarter polling.** The server tells the TV how often to poll (`pollMs`, default 30 s, env `PLAYER_POLL_MS`, 5–45 s; never above the 90 s online window, see docs/screen-status-api.md). The TV also wakes just after a scheduled switch (`nextTransitionAt`), so schedules stay on time. Old players ignore the field.
 - **Saved media (persistent cache).** On browsers with the Cache API, the TV saves each file once, keyed by media id (each upload is immutable), and plays it from the TV. New signed URLs no longer cause a re-download. Up to 500 MB is kept. Files that leave the current playlist are evicted immediately so a large library cannot accumulate. If Cache Storage rejects a large file (Chrome can report QuotaExceeded for bodies around 400 MB+ even when estimate() shows free space), the player still holds an in-memory blob for this session so loops do not re-download; a TV restart fetches that file once more. On low-storage TVs a failed cache is a soft fallback: the file streams from the network. Disconnecting the TV wipes the saved files.
 - **Incremental downloads.** A new playlist downloads only the files the TV does not have.
 - **Offline playback.** The TV remembers the last playlist. If it restarts with no internet, a small service worker (scope `/player` only, network first) opens the saved player page and plays saved files. When the network returns it continues normally.

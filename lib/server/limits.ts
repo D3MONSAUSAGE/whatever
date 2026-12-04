@@ -59,5 +59,12 @@ export const MAX_PIXELS = 7680 * 4320;
 export function playerPollMs() {
   const raw = Number(process.env.PLAYER_POLL_MS);
   if (!Number.isFinite(raw) || raw <= 0) return 30_000;
-  return Math.min(120_000, Math.max(5_000, Math.round(raw)));
+  return Math.min(PLAYER_POLL_MAX_MS, Math.max(5_000, Math.round(raw)));
 }
+
+/**
+ * PAN-42: the slowest poll the server will ask for. A screen is online for ONLINE_MS after its last heartbeat, and a hidden
+ * browser tab can stretch any interval to about a minute, so a configured interval above this could make a screen that is
+ * playing fine show offline. (Before, PLAYER_POLL_MS up to 120 s was accepted, longer than the online window.)
+ */
+export const PLAYER_POLL_MAX_MS = 45_000;

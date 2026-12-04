@@ -2,7 +2,7 @@ import { db } from "@/lib/server/supabase";
 import { requireAdmin } from "@/lib/server/auth";
 import { json } from "@/lib/server/http";
 import {
-  DAY, buildUptime, countSince, coverageStart, expectedFor, isErr, isOnline, loadDisplays, locationZones, playbackStatus, uptimeDaily,
+  DAY, buildUptime, countSince, coverageStart, expectedFor, isErr, loadDisplays, locationZones, presenceCounts, playbackStatus, uptimeDaily,
 } from "@/lib/server/analytics";
 import { analyticsFail } from "@/lib/server/analytics-routes";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -53,11 +53,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
   const usedIds = new Set(((used.data ?? []) as { media_id: string }[]).map((x) => x.media_id));
   for (const d of displays) if (d.assigned_media_id) usedIds.add(d.assigned_media_id);
   const inPlaylists = new Set(((used.data ?? []) as { media_id: string }[]).map((x) => x.media_id));
-  const online = displays.filter((d) => isOnline(d.last_seen_at, now)).length;
-  const neverConnected = displays.filter((d) => !d.last_seen_at).length;
-
   return json({
-    screens: { total: displays.length, online, offline: displays.length - online - neverConnected, neverConnected },
+    screens: presenceCounts(displays, now),
     uptime: { pct7: u7.overall, pct30: u30.overall, coverageFrom: coverage },
     playback,
     playlists: {

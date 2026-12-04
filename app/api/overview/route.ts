@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 const PAGE = 1000;
 
 // Lightweight dashboard counts for this account. Online matches GET /api/displays.
+// PAN-42: online and offline count paired screens only (a TV has collected its token), like My Screens does.
+// A screen still waiting for its TV is in `screens` but is neither online nor offline; a just-unpaired screen is not online.
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
@@ -27,14 +29,17 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
 
   const now = Date.now();
   let online = 0;
+  let paired = 0;
   for (const row of displays) {
+    if (!row.token_hash) continue;
+    paired += 1;
     const seen = row.last_seen_at ? new Date(String(row.last_seen_at)).getTime() : NaN;
     if (!Number.isNaN(seen) && now - seen < ONLINE_MS) online += 1;
   }
   return json({
     screens: displays.length,
     online,
-    offline: displays.length - online,
+    offline: paired - online,
     media,
     playlists,
     activeSchedules,
@@ -42,17 +47,17 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
 });
 
 async function activeDisplays(accountId: string) {
-  const rows: { last_seen_at?: unknown }[] = [];
+  const rows: { last_seen_at?: unknown; token_hash?: unknown }[] = [];
   for (let from = 0; from < 100_000; from += PAGE) {
     const result = await db()
       .from("displays")
-      .select("last_seen_at")
+      .select("last_seen_at, token_hash")
       .eq("account_id", accountId)
       .eq("status", "active")
       .order("id")
       .range(from, from + PAGE - 1);
     if (result.error) return "error" as const;
-    const page = (result.data ?? []) as { last_seen_at?: unknown }[];
+    const page = (result.data ?? []) as { last_seen_at?: unknown; token_hash?: unknown }[];
     rows.push(...page);
     if (page.length < PAGE) return rows;
   }
