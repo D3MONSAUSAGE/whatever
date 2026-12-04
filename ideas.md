@@ -31,6 +31,42 @@ Competition is vidIQ's 0–100 score; lower is easier to rank for. Search volume
 - **Idea 10**: a channel called Thomas Sieber already has *Why Are There So Many Mattress Stores* (14.7K views). Stick to the markup angle (where the price of a mattress actually goes), not the "so many stores" angle.
 - **Dropped ideas:** "airline baggage fees", "is extended warranty worth it" and "why are mattresses so expensive" all showed under 750 monthly searches. They were replaced with the broader "how X makes money" keywords above.
 
+## Round 2: your ideas and food trucks
+
+Checked on 4 December 2026. For each idea: the keywords you suggested, the best related keyword vidIQ found, and the closest outlier from the last 6 months.
+
+### Your 6 ideas
+
+| Verdict | Title | Your keywords (monthly searches) | Better keyword found | Closest outlier |
+|---|---|---|---|---|
+| ✅ Strong | How a Packed Restaurant Can Still Lose Money | "why restaurants fail" 6.1K · competition 29 · up 116%; "restaurant profit margins" under 750 | "profit margin" 103.8K · competition 42 | [Bars Have 90% Margins. Most Still Go Broke.](https://youtu.be/qxm2ZViNfiE) 537.1K (3.2x); [Why Your $16 BLT Costs So Much](https://youtu.be/qKq3YxYbeD0) 10.2K (142x) |
+| ✅ Strong | How a Sale Makes You Spend More | "why sales make you spend more" 8.1K · competition 26 · up 93%; "discount psychology" under 750 | "shopping psychology" 53.2K · competition 26; "impulse buying" 91K · competition 40 | [Pricing Psychology: Every Trick Stores Use on You](https://youtu.be/1F93Gj7UV20) 30.1K (16x) |
+| 👍 Good, needs a story | Why a Profitable Business Can Still Run Out of Cash | "small business cash flow" 22K · competition 23; "cash flow vs profit" under 750 | "cash flow management" 30.5K · up 150%; "cash flow explained" 15.7K · up 94% | [Cash Flow Management Masterclass](https://youtu.be/sQU0Tyv_FHo) 56.8K (5.4x); [7 Cash Flow Rules](https://youtu.be/DazJ-s_ezEI) 47.6K (16x) |
+| ⚠️ Merge with the restaurant idea | Why Your Business Is Busy but Still Losing Money | Both under 750 | "revenue vs profit" 18.2K · competition 42 | [Why Pizza Has The Best Margins And The Poorest Owners](https://youtu.be/hRcPvhXlpzQ) 14.3K (119x) |
+| ⚠️ Proven, but people don't search for it | The Hidden Cost of Buying the Cheapest Option | "buy cheap buy twice" 7.2K* · competition 31; "hidden costs of cheap products" under 750 | none closer | [Why a $12 Lamp Can Cost You $72 in a Year](https://youtu.be/De1KwveWweo) 49.5K (229x) |
+| ❌ Weakest | When Cutting Costs Makes Your Business More Expensive | Both under 750 | none close | none found |
+
+\* The 7.2K for "buy cheap buy twice" is doubtful: vidIQ's related keywords for it were about the video game *Ready or Not*, so part of that number is probably unrelated searches.
+
+**Notes:**
+- **The two "busy but losing money" ideas** are one video. Keep the restaurant version: viewers can picture a full dining room, and both outliers above are about a specific kind of business rather than "your business" in general.
+- **The cash flow idea** has good demand, but the outliers are classroom-style masterclasses. To fit your format, tell it through one familiar business, for example a busy bakery that has to pay for its holiday flour in October but doesn't sell the cakes until December.
+- **"Cheapest option"** works because people click on it, not because they search for it: the $12 lamp video did 229x its channel's usual views. Name one specific product with a price in the title, like that video did.
+- **"Cutting costs"** found no search demand and no outlier. It would only work as the story of one recognizable company.
+
+### Food trucks
+
+| Rank | Title | Search demand (monthly searches · competition) | Based on outlier |
+|---|---|---|---|
+| ⭐ 1 | **The Financial Reality of Owning a Food Truck** | "owning a food truck" **15.3K · 33 · up 98.8%**; "food truck business" 47K · 43 · up 68.3% | [The NYC Taco Truck Making $10.5 Million A Year](https://youtu.be/7v9TuvkOX9U) **8.8M** (18x) |
+| 2 | Food Truck or Restaurant: Which One Actually Makes Money? | "food truck vs restaurant" under 750; "food trucks" 67.3K · 64 · up 58% | [Is a Pizza Trailer Better Than Opening a Restaurant?](https://youtu.be/xyUZ5dpHDjs) 158.4K (3.3x) |
+| 3 | Can a $5 Hot Dog Stand Really Make $100K a Year? | "hot dog stand" 31K · 54 · up 99.2%; "hot dog cart business" 5.4K · 27 | [The Economics of an Indian Momo Stall: Can ₹50 Momos Make ₹1 Lakh a Month?](https://youtu.be/WzuVYEBZoxo) 151.2K (19x) |
+
+**Notes:**
+- **Your food truck title** is the best idea in this round. "Owning a food truck" nearly doubled in searches this year, competition is low, and the outlier above shows how big the topic can get.
+- **A video with the plain title "The Economics of Owning a Food Truck" already exists**, from a channel called The Owner's Math, but it got only 1.9K views. Your "Financial Reality" title takes a different angle.
+- **The NYC taco truck and the pizza trailer videos** are filmed with real owners. Retelling either owner's story as an animation would be copying. Use public cost figures instead: the price of the truck, permits, commissary kitchen fees and food costs.
+
 ## What the top 20 outliers have in common
 
 ### Title patterns
