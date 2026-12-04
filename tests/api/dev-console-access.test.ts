@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET as accessGET } from "@/app/api/developer/access/route";
 import { GET as analyticsGET } from "@/app/api/developer/analytics/route";
 import { GET as accountsGET } from "@/app/api/developer/accounts/route";
+import { GET as billingGET } from "@/app/api/developer/billing-customers/route";
 import DeveloperAnalyticsPage from "@/app/developer/analytics/page";
 import { setTestBillingLoader } from "@/lib/server/dev-analytics/stripe-source";
 import { setTestDb } from "@/lib/server/supabase";
@@ -89,6 +90,7 @@ describe("developer data APIs still authorize every request on the server", () =
     for (const token of ["token-dev", "token-admin"]) {
       expect((await analyticsGET(req("/api/developer/analytics?range=30d", token))).status, token).toBe(200);
       expect((await accountsGET(req("/api/developer/accounts", token))).status, token).toBe(200);
+      expect((await billingGET(req("/api/developer/billing-customers", token))).status, token).toBe(200);
     }
   });
 
@@ -96,6 +98,7 @@ describe("developer data APIs still authorize every request on the server", () =
     for (const token of [undefined, "not-a-real-token", "token-customer"]) {
       expect((await analyticsGET(req("/api/developer/analytics?range=30d", token))).status, String(token)).toBe(404);
       expect((await accountsGET(req("/api/developer/accounts", token))).status, String(token)).toBe(404);
+      expect((await billingGET(req("/api/developer/billing-customers", token))).status, String(token)).toBe(404);
     }
     expect(ensureAccountCalls).toBe(0);
   });

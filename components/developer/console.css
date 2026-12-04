@@ -162,3 +162,6 @@
 .dc .dc-pager .btn:disabled { opacity: .45; }
 .dc .dc-notes-plain li { display: list-item; list-style: none; }
 .dc select.dc-input option { background: #0b1533; color: #fff; }
+
+.dc .dc-segmented-wrap { flex-wrap: wrap; margin-top: 12px; }
+.dc .dc-segmented-wrap button { white-space: nowrap; }

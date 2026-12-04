@@ -5,6 +5,7 @@ import { LoadState } from "@/components/ui";
 import { LogoMark } from "@/components/brand";
 import { LanguageSelect } from "@/components/i18n/language-select";
 import { AccountsView } from "@/components/developer/accounts-view";
+import { BillingCustomersView } from "@/components/developer/billing-customers-view";
 import { TrafficView } from "@/components/developer/traffic-view";
 import { BarRows, ColumnChart, Legend, LineChart, Meter, ORDINAL_BLUE, NEUTRAL, SegmentedBar, SERIES, TableView } from "@/components/developer/charts";
 import { currentLocale, useT } from "@/lib/i18n/client";
@@ -478,6 +479,7 @@ export function Dashboard({ data }: { data: DevAnalytics }) {
           <Kpi label={t("dev.rt.trialToPaid")} value={f.pct(rt.trialToPaid.rate)} hint={t("dev.rt.trialEnded", { n: rt.trialToPaid.ended })} />
           <Kpi label={t("dc.rev.excluded")} value={f.num(billing.excludedSubscriptions)} hint={billing.unmappedSubscriptions ? t("dev.note.unmappedSubscriptions", { n: billing.unmappedSubscriptions }) : undefined} />
         </div>
+        <BillingCustomersView />
         <Panel className="dc-empty-panel">
           <p className="dc-empty-title">{t("dc.rev.noHistoryTitle")}</p>
           <p className="dc-empty">{t("dc.rev.noHistoryBody")}</p>
