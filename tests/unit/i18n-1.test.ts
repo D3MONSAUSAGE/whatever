@@ -38,7 +38,9 @@ describe("I18N-1 dictionaries", () => {
       // Home page template chips: business types spelled the same in Spanish.
       "home2.chip.bar", "home2.chip.brunch", "home2.chip.cafe", "home2.chip.tacos",
       // Vertical boards: "Horizontal (16:9)" / "Vertical (9:16)" are spelled the same in Spanish.
-      "scr.orientationHorizontal", "tpl.orientationHorizontal", "tpl.orientationVertical"].sort());
+      "scr.orientationHorizontal", "tpl.orientationHorizontal", "tpl.orientationVertical",
+      // Shared typographic placeholder for a missing date or name.
+      "dbill.dash"].sort());
   });
 
   it("uses formal usted (no tú forms) and never translates Pekko", () => {

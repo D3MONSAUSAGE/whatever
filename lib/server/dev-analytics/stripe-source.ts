@@ -59,7 +59,14 @@ export function toBillingSub(s: Stripe.Subscription): BillingSub {
 
 type Loader = () => Promise<BillingSnapshot>;
 let testLoader: Loader | null = null;
-let cache: { at: number; value: BillingSnapshot } | null = null;
+
+/** Server-only: Stripe subscription id → Pekko account id. Never sent to a client. */
+export type BillingIndex = {
+  snapshot: BillingSnapshot;
+  accountBySubscriptionId: Map<string, string | null>;
+};
+
+let cache: { at: number; index: BillingIndex } | null = null;
 
 /** Tests only: replace the Stripe read (null restores the real one) and clear the cache. */
 export function setTestBillingLoader(next: Loader | null) {
@@ -67,22 +74,38 @@ export function setTestBillingLoader(next: Loader | null) {
   cache = null;
 }
 
+const emptyIndex = (snapshot: BillingSnapshot): BillingIndex => ({ snapshot, accountBySubscriptionId: new Map() });
+
+/**
+ * Same read-only Stripe list as loadBilling, plus a server-only subscription-id map used to attach
+ * paid-invoice dates. The map is never included in the aggregate analytics response.
+ */
+export async function loadBillingIndex(now = Date.now()): Promise<BillingIndex> {
+  if (testLoader) return emptyIndex(await testLoader());
+  if (cache && now - cache.at < CACHE_MS) return cache.index;
+  const client = stripe();
+  if (!client) return emptyIndex({ available: false, livemode: null, subs: [] });
+  try {
+    const list = await client.subscriptions.list({ status: "all", limit: 100 }).autoPagingToArray({ limit: MAX_SUBSCRIPTIONS });
+    const accountBySubscriptionId = new Map<string, string | null>();
+    const subs = list.map((s) => {
+      const sub = toBillingSub(s);
+      accountBySubscriptionId.set(s.id, sub.accountId);
+      return sub;
+    });
+    const snapshot: BillingSnapshot = { available: true, livemode: subs.length ? subs.every((x) => x.livemode) : billingMode() === "live", subs };
+    const index: BillingIndex = { snapshot, accountBySubscriptionId };
+    cache = { at: now, index };
+    return index;
+  } catch {
+    return emptyIndex({ available: false, livemode: null, subs: [] });
+  }
+}
+
 /**
  * Stripe is the source of truth for paying customers, cancellations and MRR. Read-only list call with the
  * server's existing key; cached 5 minutes. Unavailable (no key or an API error) is reported, never guessed.
  */
 export async function loadBilling(now = Date.now()): Promise<BillingSnapshot> {
-  if (testLoader) return testLoader();
-  if (cache && now - cache.at < CACHE_MS) return cache.value;
-  const client = stripe();
-  if (!client) return { available: false, livemode: null, subs: [] };
-  try {
-    const list = await client.subscriptions.list({ status: "all", limit: 100 }).autoPagingToArray({ limit: MAX_SUBSCRIPTIONS });
-    const subs = list.map(toBillingSub);
-    const value: BillingSnapshot = { available: true, livemode: subs.length ? subs.every((s) => s.livemode) : billingMode() === "live", subs };
-    cache = { at: now, value };
-    return value;
-  } catch {
-    return { available: false, livemode: null, subs: [] };
-  }
+  return (await loadBillingIndex(now)).snapshot;
 }
