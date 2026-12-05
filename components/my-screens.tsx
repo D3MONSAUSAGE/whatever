@@ -3,7 +3,7 @@
 import { IconCalendar, IconList, IconTv } from "@/components/icons";
 import { OverflowMenu } from "@/components/menu";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { api, useApi, type DisplayItem, type ScreenGroupItem } from "@/lib/api";
 import { contentLabel, hasNoContent, heartbeatText, Status, useOfflineTitle } from "@/components/tv";
 import { useT } from "@/lib/i18n/client";
@@ -15,7 +15,8 @@ import { AssignedThumb } from "@/components/assigned-thumb";
 import { ScreenActions, type ScreenLibrary } from "@/components/screen-actions";
 import { ReconnectTv } from "@/components/reconnect-tv";
 import { ScreenOrientation } from "@/components/screen-orientation";
-import { ScreenTicker } from "@/components/screen-ticker";
+import { ScreenTicker, TickerPreview } from "@/components/screen-ticker";
+import { readTicker, type TickerSettings } from "@/lib/ticker";
 import { useConfirm } from "@/components/confirm";
 import { confirmAndRemoveScreen, removeScreenConfirm } from "@/components/remove-screen";
 import { useToast } from "@/components/toast";
@@ -174,12 +175,17 @@ export function ScreenWorkspace({ id, fixture, library, initialPanel = null }: {
   const toast = useToast();
   const peek = usePeekWeb();
   const display = fixture ?? displays.data?.find((item) => item.id === id);
+  const publishedTicker = readTicker(display?.ticker);
+  const publishedLive = publishedTicker?.enabled && publishedTicker.message ? publishedTicker : null;
+  const [tickerDraft, setTickerDraft] = useState<{ ticker: TickerSettings | null; unsaved: boolean }>({ ticker: null, unsaved: false });
+  const onTickerDraft = useCallback((state: { ticker: TickerSettings | null; unsaved: boolean }) => { setTickerDraft(state); }, []);
   if (!fixture && !displays.data) return <LoadState error={displays.error} label={t("screens.loadingOne")} />;
   if (!display) return <EmptyState title={t("screens.notInAccount")}>{t("screens.maybeDisconnected")} <Link href="/dashboard/screens" className="underline font-semibold">{t("screens.backToList")}</Link>.</EmptyState>;
   async function removeScreen() {
     if (await confirmAndRemoveScreen(display!, t, confirm, toast)) location.assign("/dashboard/screens");
   }
-  const preview = display.boardPreviewUrl || display.media?.url || display.playlist?.url;
+  const preview = display.boardPreviewUrl || display.media?.url || display.playlist?.url || null;
+  const portrait = display.orientation === "portrait";
   const next = display.nextChange ?? timeline.data?.nextChange ?? null;
   const reconnect = <ReconnectTv display={display} preview={Boolean(fixture)} onConnected={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />;
   // Peek preview (05-ROUTES workspace): for an asleep or unpaired screen the same Reconnect card sits above What's playing.
@@ -219,16 +225,21 @@ export function ScreenWorkspace({ id, fixture, library, initialPanel = null }: {
           {reconnectFirst ? null : reconnect}
           <ScreenOrientation display={display} preview={Boolean(fixture)} onChanged={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />
           <ScreenTicker target={{ kind: "screen", display, groups: (screenGroups.data ?? []).filter((group) => group.displayIds.length > 0) }}
-            preview={Boolean(fixture)} onChanged={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />
+            preview={Boolean(fixture)} hidePreview onDraftChange={onTickerDraft} onChanged={() => { void displays.reload?.(); }} onMessage={(text, error) => toast.show(text, error)} />
         </article>
         {confirm.node}
         {toast.node}
         <article className="card p-4 min-w-0 lg:sticky lg:top-20" data-testid="screen-preview-card">
           <h2 className="font-semibold">{t("screens.preview")}</h2>
           <p className="text-sm text-muted mt-1">{t("screens.previewNote")}</p>
-          <div className="mt-3 aspect-video bg-ink rounded-xl overflow-hidden grid place-items-center">
-            {preview ? <img src={preview} alt="" className="w-full h-full object-contain" /> : <span className="text-sm text-white/70 px-4 text-center">{t("screens.nothingToPreview")}</span>}
-          </div>
+          <TickerPreview
+            ticker={tickerDraft.unsaved ? tickerDraft.ticker : publishedLive}
+            image={preview}
+            portrait={portrait}
+            empty={t("screens.nothingToPreview")}
+            className={`relative mt-3 bg-ink rounded-xl overflow-hidden ${portrait ? "aspect-[9/16] max-h-[min(36rem,70dvh)] w-auto max-w-full mx-auto" : "aspect-video"}`}
+          />
+          {tickerDraft.unsaved ? <p className="text-xs text-muted mt-2" data-testid="screen-preview-unsaved">{t("ticker.unsaved")}</p> : null}
         </article>
       </div>
     </section>
