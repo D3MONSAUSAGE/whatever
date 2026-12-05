@@ -19,11 +19,14 @@ const sameTicker = (a: TickerSettings | null, b: TickerSettings | null) => {
   return x.enabled === y.enabled && x.message === y.message && x.speed === y.speed && x.textColor === y.textColor && x.backgroundColor === y.backgroundColor;
 };
 
-export function ScreenTicker({ target, onChanged, onMessage, preview = false }: {
+export function ScreenTicker({ target, onChanged, onMessage, preview = false, hidePreview = false, onDraftChange }: {
   target: Target;
   onChanged: () => void;
   onMessage: (text: string, error?: boolean) => void;
   preview?: boolean;
+  /** When true, skip the inline preview (the screen page shows one preview in the right panel instead). */
+  hidePreview?: boolean;
+  onDraftChange?: (state: { ticker: TickerSettings | null; unsaved: boolean }) => void;
 }) {
   const t = useT();
   const members = target.kind === "screen" ? [target.display] : target.members;
@@ -45,6 +48,11 @@ export function ScreenTicker({ target, onChanged, onMessage, preview = false }: 
   const tooLong = length > TICKER_MESSAGE_MAX;
   const needMessage = draft.enabled && !message;
   const dirty = !sameTicker({ ...draft, message }, start) || mixed;
+  const liveTicker = draft.enabled && message ? { ...draft, message } : null;
+  const unsaved = dirty && touched;
+  useEffect(() => { onDraftChange?.({ ticker: liveTicker, unsaved }); },
+    // liveTicker is recreated each render; depend on the fields the preview actually uses.
+    [draft.enabled, message, draft.speed, draft.textColor, draft.backgroundColor, unsaved, onDraftChange]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickedGroup = target.kind === "screen" && to !== "screen" ? target.groups.find((group) => group.id === to) ?? null : null;
   const anyOn = saved.some((item) => item?.enabled && item.message);
   const canPublish = !preview && !busy && !tooLong && !(draft.enabled && (needMessage || lowContrast)) && (dirty || Boolean(pickedGroup)) && (draft.enabled || anyOn || Boolean(pickedGroup) || mixed);
@@ -90,11 +98,13 @@ export function ScreenTicker({ target, onChanged, onMessage, preview = false }: 
         </p>
       </div>
       <TickerFields value={draft} onChange={edit} idBase={idBase} />
-      <div>
-        <p className="text-sm font-semibold">{t("ticker.preview")}</p>
-        <p className="text-xs text-muted">{t("ticker.previewNote")}</p>
-        <TickerPreview ticker={draft.enabled && message ? { ...draft, message } : null} image={image} portrait={portrait} />
-      </div>
+      {hidePreview ? null : (
+        <div>
+          <p className="text-sm font-semibold">{t("ticker.preview")}</p>
+          <p className="text-xs text-muted">{t("ticker.previewNote")}</p>
+          <TickerPreview ticker={liveTicker} image={image} portrait={portrait} />
+        </div>
+      )}
       {target.kind === "screen" ? (
         target.groups.length ? (
           <label className="grid gap-1 text-sm">
@@ -241,15 +251,17 @@ export function TickerFrame({ ticker, className, style, fill = false, children }
 }
 
 /** Same proportions as the TV (public/player.html): the picture is fitted above a reserved band, never under it. */
-export function TickerPreview({ ticker, image, portrait }: { ticker: TickerSettings | null; image: string | null; portrait: boolean }) {
+export function TickerPreview({ ticker, image, portrait, className, empty }: {
+  ticker: TickerSettings | null; image: string | null; portrait: boolean; className?: string; empty?: string;
+}) {
   const { box, size } = useBoxSize<HTMLDivElement>([ticker?.message, ticker?.speed, portrait]);
   const { short, band, reserve: full } = tickerReserve(size.w, size.h);
   const reserve = ticker ? full : 0;
+  const frame = className ?? `relative mt-2 bg-ink rounded-xl overflow-hidden ${portrait ? "aspect-[9/16] max-h-96" : "aspect-video"}`;
   return (
-    <div ref={box} className={`relative mt-2 bg-ink rounded-xl overflow-hidden ${portrait ? "aspect-[9/16] max-h-96" : "aspect-video"}`}
-      data-testid="ticker-preview" data-reserve={reserve}>
+    <div ref={box} className={frame} data-testid="ticker-preview" data-orientation={portrait ? "portrait" : "landscape"} data-reserve={reserve}>
       <div className="absolute inset-x-0 top-0 grid place-items-center" style={{ bottom: reserve }}>
-        {image ? <img src={image} alt="" className="w-full h-full object-contain" /> : null}
+        {image ? <img src={image} alt="" className="w-full h-full object-contain" /> : empty ? <span className="text-sm text-white/70 px-4 text-center">{empty}</span> : null}
       </div>
       {ticker ? <TickerStrip ticker={ticker} width={size.w} short={short} band={band} reserve={reserve} /> : null}
     </div>
