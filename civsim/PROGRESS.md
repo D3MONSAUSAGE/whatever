@@ -1,0 +1,49 @@
+# Progress
+
+## Phase 1 — Living diorama ✅ (complete, verified)
+
+### Delivered
+- **Scaffold**: Vite 8 + React 19 + TypeScript + Three.js r187; Vitest for headless tests. No other runtime deps.
+- **Simulation core** (`src/sim`, zero DOM/Three imports): seeded sfc32 RNG stored in state, fixed 6-game-second ticks,
+  command queue at tick boundaries, capped event log, JSON save/load (`toJSON`/`fromJSON`), state hash.
+- **Procedural town**: variable-size road grid with named streets, sidewalks, zebra crossings, a country road leaving
+  town, lake with beach, noise-driven forests. Blocks become: park(s) with fountain/pond/benches, commercial rows
+  (cafés, diners, shops, office towers), hospital, school + playground, supermarket + parking, police + fire station,
+  warehouse + loading docks, apartment blocks and houses with yards, mailboxes, parked cars.
+- **Validation**: every door walkable, adjacent to its building and in one connected walk component; footprints intact;
+  required building kinds present. Shown live in the World panel.
+- **Navigation**: A* (octile, no corner cutting, per-terrain costs so people prefer sidewalks and crossings).
+- **Residents**: households with spouses/children/siblings, coworkers, jobs with day/night shifts, students, retirees,
+  traits, needs, inventory, memories, explainable utility AI (sleep / work / school / eat / shop / leisure / stay home).
+- **Renderer**: one-draw-call merged voxel geometry for terrain and buildings, a distinct architecture per building
+  type (gable roofs, clock tower, helipad, light bar, garage doors, awnings, balconies, water towers…), instanced
+  props (≈1.5–2.4k), instanced 8-part animated characters, glowing windows driven by *actual occupancy*, street-lamp
+  light pools and halos, day/night sky dome with sun, moon, stars and drifting voxel clouds that cast shadows,
+  animated water, floating-island diorama slab.
+- **Camera**: orbit / right-drag pan / zoom-to-cursor, WASD/arrows pan, Q/E rotate, Z/X zoom, smooth follow.
+- **UI**: clock, pause + 6 speeds, population counts, world generator (seed, population, size, random seed, URL
+  params), resident inspector (needs, live decision scores & factors, personality, relationships, inventory,
+  memories, follow), building inspector (hours, occupancy, staff, residents, resources), event log, perf readout.
+
+### Acceptance results
+| Criterion | Result |
+|---|---|
+| `npm run build` / `npm test` pass | ✅ 8/8 tests, clean typecheck & build |
+| Same seed ⇒ identical world & hash after 2 000 ticks | ✅ test |
+| 1× vs 8× (and 32× vs 1×, different frame rates) ⇒ identical hash | ✅ test (pure `advance()` stepping) |
+| Save → load → continue matches uninterrupted run | ✅ test |
+| All doors walkable & mutually reachable | ✅ 30 seed/size combinations tested |
+| Required building kinds, parks, trees, water | ✅ validator |
+| Camera orbit/zoom/pan/keyboard; click to select & follow | ✅ verified in headless Chromium with real mouse/keyboard input |
+| Full simulated day: needs in bounds, no stuck agents, people sleep/work/eat | ✅ test (120 residents) |
+| 200 residents sim cost | ✅ ≈0.5 ms/tick in browser; test asserts < 2 ms |
+| ≥ 50 FPS with 200 residents on a mid-range laptop | ⚠ **not yet measured on real GPU hardware.** Rendering is 37 draw calls / ≈300–425k triangles. Headless CI uses a software rasteriser (≈10 fps), which is not representative. |
+
+### Known limitations / notes
+- Bloom post-processing was tried and removed: `UnrealBloomPass` produced blank frames in the verification
+  environment; night glow is done with emissive windows, additive halos and light pools instead (cheaper, robust).
+- Residents pass through each other (lane offsets only); paths can zig-zag slightly on diagonals.
+- Bundle is ≈890 kB (mostly Three.js); code-splitting not yet configured.
+- `?capture` URL flag enables `preserveDrawingBuffer` for automated screenshots only.
+
+## Next: Phase 2 — Daily life (see ROADMAP.md)
