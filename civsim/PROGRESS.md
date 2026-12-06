@@ -80,3 +80,23 @@ Built on user request ahead of the Phase 2 roadmap order.
   | Muted | 0 | 0 |
 
   No console errors.
+
+## Save / load / reset — complete
+
+- **Game menu** (💾 or G):
+  - Start over:
+    - **Rewind outbreak**: back to the snapshot taken automatically just before the first disease was released. It can be replayed again and again.
+    - **Restart town**: same seed, day 1.
+    - **New random town**.
+    - **Build a custom town**: the seed, population and size controls moved here from the old top-right World panel.
+  - Saves: Quick save plus Slots 1–3 (Ctrl/⌘+S quick saves), and an **Autosave** every 60 s of unpaused play. On page load, a toast offers to continue the autosave.
+  - Files: **Export to file** and **Load from file** (plain JSON).
+- **Undo**: every reset and load shows a toast with Undo, which restores the previous state.
+- **Storage** (`src/app/saves.ts`): localStorage with gzip via CompressionStream; a 96² town mid-outbreak takes ~64 KB instead of ~310 KB. If storage is blocked by a sandboxed embed, slots fall back to memory and the menu warns that saves won't survive a reload.
+- **Hardening**:
+  - `Simulation.fromJSON` rejects non-save JSON with a clear message.
+  - Overlapping save requests are queued, not dropped.
+  - Panels remount on world replacement via `ctl.generation`.
+- **Verified**:
+  - 17 tests pass, including a compressed round-trip that resumes bit-identically and rejection of junk files.
+  - Playwright run (no page errors): outbreak → save to slot → rewind (0 zombies, 0 diseases) → undo (5 zombies back) → restart → load slot → quick save → export → restart → import → junk file shows an error toast → reload → Continue restores the session.

@@ -50,6 +50,7 @@ export class Simulation {
 
   static fromJSON(json: string): Simulation {
     const s = JSON.parse(json) as SimState;
+    if (!s || typeof s !== 'object' || !s.world || !Array.isArray(s.residents) || typeof s.tick !== 'number' || !s.config) throw new Error('This is not a CivSim save file.');
     // Migrate v1 saves (pre-outbreak).
     if ((s.version as number) < 2) {
       Object.assign(s, { version: 2, pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [] });

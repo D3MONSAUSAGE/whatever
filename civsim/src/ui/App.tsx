@@ -5,6 +5,7 @@ import { useController } from './useController';
 import { ResidentInspector } from './ResidentInspector';
 import { BuildingInspector } from './BuildingInspector';
 import { OutbreakPanel } from './OutbreakPanel';
+import { GamePanel, ToastView } from './GamePanel';
 
 const DEFAULT = { seed: 'harbor-1', population: 60, size: 96 };
 
@@ -22,12 +23,21 @@ export function App() {
   const down = useRef<{ x: number; y: number } | null>(null);
   const [showHelp, setShowHelp] = useState(true);
   const [showLab, setShowLab] = useState(false);
+  const [showGame, setShowGame] = useState(false);
 
   useEffect(() => {
     ctl.attach(host.current!);
     (window as unknown as { civsim: SimController }).civsim = ctl; // dev console access
+    if (ctl.saves.some((s) => s.slot === 'auto')) {
+      const a = ctl.saves.find((s) => s.slot === 'auto')!;
+      ctl.showToast(`Continue your last session? (${a.seed}, ${a.clock})`, 'info', { label: 'Continue', run: () => void ctl.loadSlot('auto') });
+    }
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void ctl.saveSlot('quick', 'Quick save'); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key.toLowerCase() === 'g') setShowGame((v) => !v);
+      if (e.key === 'Escape') setShowGame(false);
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
       if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
       if (e.key.toLowerCase() === 'o') setShowLab((v) => !v);
@@ -96,12 +106,12 @@ export function App() {
           </>}
         </div>
         <SoundControl ctl={ctl} />
+        <button className={showGame ? 'active' : ''} onClick={() => setShowGame(!showGame)} title="Reset, save & load (G)">💾 Game</button>
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => setShowLab(!showLab)} title="Outbreak Lab (O)">☣ Outbreak</button>
       </header>
 
-      <WorldPanel ctl={ctl} />
 
-      {showLab && <OutbreakPanel ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
+      {showLab && <OutbreakPanel key={ctl.generation} ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
       {ctl.tool !== 'select' && (
         <div className="panel tool-banner">
           {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}` : `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`}
@@ -113,6 +123,8 @@ export function App() {
       {sel?.kind === 'building' && <BuildingInspector ctl={ctl} id={sel.id} />}
 
       <EventLog ctl={ctl} />
+      <ToastView ctl={ctl} />
+      {showGame && <GamePanel ctl={ctl} onClose={() => setShowGame(false)} />}
 
       <div className="panel perf">
         {ctl.perf.fps} fps · {ctl.perf.tickMs.toFixed(2)} ms/tick · {ctl.perf.drawCalls} draws · {(ctl.perf.triangles / 1000).toFixed(0)}k tris
@@ -125,53 +137,9 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · G save/reset</div>
         </div>
       )}
-    </div>
-  );
-}
-
-function WorldPanel({ ctl }: { ctl: SimController }) {
-  const cfg = ctl.sim.state.config;
-  const [seed, setSeed] = useState(cfg.seed);
-  const [pop, setPop] = useState(cfg.population);
-  const [size, setSize] = useState(cfg.size);
-  const [open, setOpen] = useState(false);
-  const v = ctl.sim.validation;
-  const go = (s = seed) => {
-    ctl.newWorld({ seed: s, population: pop, size });
-    try {
-      const u = new URL(location.href);
-      u.searchParams.set('seed', s); u.searchParams.set('pop', String(pop)); u.searchParams.set('size', String(size));
-      history.replaceState(null, '', u);
-    } catch { /* sandboxed hosts may forbid URL changes */ }
-  };
-  return (
-    <div className="panel world">
-      <button className="section-toggle" onClick={() => setOpen(!open)}>🌍 World {open ? '▾' : '▸'}</button>
-      {open && (
-        <div className="world-body">
-          <label>Seed
-            <div className="row">
-              <input value={seed} onChange={(e) => setSeed(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
-              <button title="Random seed" onClick={() => { const s = Math.random().toString(36).slice(2, 8); setSeed(s); go(s); }}>🎲</button>
-            </div>
-          </label>
-          <label>Population <span className="val">{pop}</span>
-            <input type="range" min={10} max={250} step={10} value={pop} onChange={(e) => setPop(Number(e.target.value))} />
-          </label>
-          <label>Map size
-            <select value={size} onChange={(e) => setSize(Number(e.target.value))}>
-              {[80, 96, 112, 128].map((s) => <option key={s} value={s}>{s} × {s}</option>)}
-            </select>
-          </label>
-          <button className="primary" onClick={() => go()}>Generate town</button>
-        </div>
-      )}
-      <div className={`validity ${v.ok ? 'ok' : 'bad'}`} title={v.errors.join('\n')}>
-        {v.ok ? '✓' : '⚠'} {v.stats.buildings} buildings · {v.stats.props} props · {v.ok ? 'all doors reachable' : `${v.errors.length} issues`}
-      </div>
     </div>
   );
 }
