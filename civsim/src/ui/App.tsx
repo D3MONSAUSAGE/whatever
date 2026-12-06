@@ -115,9 +115,11 @@ function WorldPanel({ ctl }: { ctl: SimController }) {
   const v = ctl.sim.validation;
   const go = (s = seed) => {
     ctl.newWorld({ seed: s, population: pop, size });
-    const u = new URL(location.href);
-    u.searchParams.set('seed', s); u.searchParams.set('pop', String(pop)); u.searchParams.set('size', String(size));
-    history.replaceState(null, '', u);
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('seed', s); u.searchParams.set('pop', String(pop)); u.searchParams.set('size', String(size));
+      history.replaceState(null, '', u);
+    } catch { /* sandboxed hosts may forbid URL changes */ }
   };
   return (
     <div className="panel world">
