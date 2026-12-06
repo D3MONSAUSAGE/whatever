@@ -8,7 +8,7 @@ const css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const BREACH_SHOW_HOURS = 24;
 
 /** Roughly the top of a building, so labels sit just above the roof. */
-function roofY(b: Building): number {
+export function roofY(b: Building): number {
   const pitched = b.kind === 'house';
   return 0.1 + b.floors * FLOOR_H + (pitched ? 1.1 : 0.45) + 0.35;
 }

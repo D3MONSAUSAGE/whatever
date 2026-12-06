@@ -5,6 +5,8 @@ import type { ActionId, Building, DecisionFactor, Resident, ScoredAction } from 
 import { findPath } from '../nav/astar';
 import type { OutbreakCtx } from '../outbreak/outbreak';
 import { resolveFight, steer } from '../outbreak/outbreak';
+import { conditions } from '../events/weather';
+import { isBurning } from '../events/fires';
 
 export type BrainCtx = OutbreakCtx;
 
@@ -121,6 +123,16 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     push('stayHome', home.id, f);
   }
 
+  // ---- weather and fires
+  const cond = conditions(ctx.state);
+  for (const c of out) {
+    if (c.target !== null && isBurning(ctx.state, c.target)) { c.factors.push({ label: 'Building on fire!', value: -5 }); c.score -= 5; }
+    if (cond.outdoorPenalty > 0 && OUTDOOR_ACTIONS.includes(c.action)) {
+      const v = -(c.action === 'leisure' ? cond.outdoorPenalty * 1.6 : cond.outdoorPenalty * 0.4);
+      c.factors.push({ label: cond.weather === 'storm' ? 'Thunderstorm outside' : 'Raining', value: v }); c.score += v;
+    }
+  }
+
   // ---- outbreak responses
   const fear = r.needs.fear / 100;
   const threat = ctx.threats.get(r.id);
@@ -145,7 +157,8 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     ]);
   }
   if (fear > 0.15) {
-    const shelterAt = r.insideId !== null ? world.buildings[r.insideId] : home;
+    let shelterAt = r.insideId !== null ? world.buildings[r.insideId] : home;
+    if (isBurning(ctx.state, shelterAt.id)) shelterAt = safeBuilding(ctx, r, { x: shelterAt.door.x, z: shelterAt.door.z }) ?? shelterAt;
     push('shelter', shelterAt.id, [{ label: 'Fear', value: fear * 1.6 }, ...(r.insideId !== null ? [{ label: 'Already indoors', value: 0.2 }] : [])]);
   }
   if (threat && r.state !== 'inside') {
@@ -177,6 +190,21 @@ function exitBuilding(ctx: BrainCtx, r: Resident) {
   r.x = r.prevX = b.door.x + 0.5;
   r.z = r.prevZ = b.door.z + 0.5;
   r.state = 'outside';
+}
+
+/** Get someone out of their building and make them rethink right away (fires). */
+export function evacuate(ctx: BrainCtx, r: Resident) {
+  if (r.insideId === null) return;
+  exitBuilding(ctx, r);
+  r.action = 'flee';
+  r.targetBuilding = null;
+  r.path = []; r.pathIndex = 0;
+  r.nextDecisionTick = ctx.state.tick;
+  // Step away from the door.
+  for (let i = 0; i < 8; i++) {
+    const gx = Math.floor(r.x) + ctx.rng.int(-4, 4), gz = Math.floor(r.z) + ctx.rng.int(-4, 4);
+    if (ctx.nav.walkable(gx, gz) && walkTo(ctx, r, gx, gz)) { r.running = true; break; }
+  }
 }
 
 function consumeMeal(b: Building) { if (b.resources.food > 0) b.resources.food -= 1; }
@@ -293,7 +321,9 @@ function move(ctx: BrainCtx, r: Resident) {
   if (r.pathIndex >= r.path.length) {
     r.path = []; r.pathIndex = 0;
     r.running = false;
-    if (r.targetBuilding !== null && r.action !== 'leisure') enterBuilding(ctx, r, ctx.state.world.buildings[r.targetBuilding]);
+    if (r.targetBuilding !== null && r.action !== 'leisure' && isBurning(ctx.state, r.targetBuilding)) {
+      r.state = 'outside'; r.nextDecisionTick = ctx.state.tick; // can't go in: it's on fire
+    } else if (r.targetBuilding !== null && r.action !== 'leisure') enterBuilding(ctx, r, ctx.state.world.buildings[r.targetBuilding]);
     else { r.state = 'outside'; r.activityUntil = ctx.state.tick + 40 + ctx.rng.int(0, 120); }
   }
 }

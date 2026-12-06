@@ -117,3 +117,56 @@ Built on user request ahead of the Phase 2 roadmap order.
   - Residents slider 10–400; map size 80–160.
   - Verified 144² and 160² × 400 residents generate valid towns across 5 seeds each, at ≤0.5 ms/tick mid-outbreak.
 - **Verified**: 18 tests pass. Playwright screenshots of close and far infection views and of a Huge town, with no page errors.
+
+## Stories + drama (ideas 3 & 4) — complete
+
+**Stories** (`sim/events/stories.ts`). Read-only and RNG-free, so the simulation plays out exactly the same with or without it.
+- Milestones are logged once each as `story` events, stored with their position:
+  - patient zero, first death, first zombie;
+  - a disease reaching 25%, 50% or 75% of the town; death-toll milestones;
+  - zombies outnumbering the living; the last person alive; the town falling; the outbreak ending;
+  - the last survivors on a street; the last member of a household;
+  - heroes (zombies stopped, doors held), super-spreaders and the zombies with the most bites.
+- New per-character stats: `Resident.feats`, `Zombie.bites` and `Pathogen.patientZero`.
+- `state.story.feed` keeps the 250 most recent highlight events, so they survive log trimming.
+- Each midnight produces a `DaySummary` (totals, deltas, weather, top stories, the dead, hero of the day) and a `paper` event.
+
+**UI**
+- 📖 Stories panel (N) with three tabs:
+  - Highlights, each with a 📍 button that flies the camera there and follows the person;
+  - Heroes: stoppers, door holders, super-spreaders, deadliest zombies, patient zero;
+  - Papers: the archive of daily editions.
+- The Gazette newspaper is generated from the day summary: masthead, rule-based headline, lead stories, hero box, by-the-numbers table, obituaries, classifieds, and previous/next edition navigation. A toast offers each new edition.
+- Event-log rows with a position now fly the camera there.
+
+**Weather** (`sim/events/weather.ts`)
+- A seeded forecast in 3-hour blocks, derived from a hash so it doesn't consume RNG. God mode can override it.
+- Rain and storms keep people indoors through the utility AI. Fog, storms and night blackouts cut how far residents and zombies can see.
+
+**Fires** (`sim/events/fires.ts`)
+- A fire evacuates the building (with smoke damage) and makes it inaccessible; people won't go back in.
+- Fires last 3–6 hours, spread to neighbouring buildings hourly (more in dry weather), and burn out faster in rain.
+
+**Blackouts**
+- `powerUniform` dims windows, street lamps, halos and light pools.
+
+**God mode**
+- New commands: weather, power and fire.
+- The Outbreak Lab has a World events section (weather picker, blackout, random fire, click-to-burn) and new scenarios: Night of the dead, Fog of fear.
+
+**Rendering**
+- `render/weatherFx.ts`: overcast blend, fog distance, camera-following rain streaks, lightning flashes.
+- `render/fx.ts`: additive flames, smoke that lingers after a fire is out, blood decals from events (fading over 2 game days), and flashing door rings plus red/blue beacons for 1 game hour after a break-in.
+
+**Director** (F)
+- The camera picks the most interesting recent story, fire, chase or person every 7–12 s, glides there with `CameraRig.flyTo`, follows the subject and slowly orbits.
+- Shown with letterbox bars and a caption, and the side panels hide. Any drag, scroll or camera key hands control back.
+
+**Audio**
+- Rain bed, rolling thunder synced to lightning, a fire roar plus crackles at the nearest fire, a blackout power-down, a fire whoosh and a newspaper chime.
+
+**Verified**
+- 23 tests pass, including new ones for weather, rain keeping people in, fires, stories and the daily paper, and determinism plus save/load with every new system active.
+- Playwright: fire in the rain, storm and blackout night, Stories, Heroes, the newspaper, jump-to and the Director all work with no page errors.
+- Audio measurements: storm RMS 0.056 vs a clear day at 0.030; peaks ≤ 0.2.
+- The top bar fits on one line from 1280 px up.

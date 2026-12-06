@@ -31,6 +31,10 @@ export interface AudioFrame {
   /** Visible position of a resident (or the door of the building they're in). */
   position: (id: number) => THREE.Vector3 | null;
   followFear: number | null;
+  /** 0..1 rain intensity (visual blend), lightning strike counter, burning buildings (world positions). */
+  rain: number;
+  strikes: number;
+  fires: THREE.Vector3[];
 }
 
 const MAX_VOICES = 28;
@@ -47,6 +51,9 @@ export class AudioEngine {
   private wind!: { gain: GainNode; filter: BiquadFilterNode };
   private hum!: GainNode;
   private drone!: { gain: GainNode; filter: BiquadFilterNode };
+  private rainBed!: GainNode;
+  private fireBed!: { gain: GainNode; pan: StereoPannerNode };
+  private lastStrikes = -1;
   private voices: number[] = [];
   private timers: Record<string, number> = {};
   private lastEvent: SimEvent | null = null;
@@ -109,6 +116,20 @@ export class AudioEngine {
     df.connect(dg).connect(this.master);
     this.drone = { gain: dg, filter: df };
 
+    // Rain: bright hiss with a soft low patter.
+    const rh = ctx.createBiquadFilter(); rh.type = 'highpass'; rh.frequency.value = 700;
+    const rl = ctx.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 6500;
+    const rg = ctx.createGain(); rg.gain.value = 0;
+    this.loopNoise().connect(rh).connect(rl).connect(rg).connect(this.amb);
+    this.rainBed = rg;
+
+    // Fire roar (positioned at the nearest fire).
+    const fl = ctx.createBiquadFilter(); fl.type = 'bandpass'; fl.frequency.value = 380; fl.Q.value = 0.6;
+    const fg = ctx.createGain(); fg.gain.value = 0;
+    const fp = ctx.createStereoPanner();
+    this.loopNoise().connect(fl).connect(fg).connect(fp).connect(this.sfx);
+    this.fireBed = { gain: fg, pan: fp };
+
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
       if (document.hidden) void this.ctx.suspend(); else void this.ctx.resume();
@@ -140,6 +161,18 @@ export class AudioEngine {
     const outdoors = f.state.residents.reduce((n, r) => n + (r.state !== 'inside' && r.condition !== 'dead' && r.condition !== 'zombie' ? 1 : 0), 0);
     this.wind.gain.gain.setTargetAtTime((0.09 + f.night * 0.07 + (1 - near) * 0.08) * (f.paused ? 0.6 : 1), now, 0.5);
     this.hum.gain.setTargetAtTime((0.12 + Math.min(1, outdoors / 30) * 0.2) * day * near, now, 0.8);
+
+    // Rain and thunder.
+    this.rainBed.gain.setTargetAtTime(f.rain * 0.22, now, 0.6);
+    if (this.lastStrikes === -1) this.lastStrikes = f.strikes;
+    if (f.strikes !== this.lastStrikes) { this.lastStrikes = f.strikes; this.thunder(now + 0.25 + Math.random() * 1.6, (Math.random() * 2 - 1) * 0.6, 0.55); }
+
+    // Fires: a roar at the nearest one, plus crackles.
+    let fireG = 0, firePan = 0;
+    for (const p of f.fires) { const sp = this.spatial(p, f.listener); if (sp.g > fireG) { fireG = sp.g; firePan = sp.pan; } }
+    this.fireBed.gain.gain.setTargetAtTime(fireG * 0.35, now, 0.4);
+    this.fireBed.pan.pan.setTargetAtTime(firePan, now, 0.3);
+    if (fireG > 0.04 && this.due('crackle', f.dt, 0.05 + Math.random() * 0.18)) this.crack(now, firePan + (Math.random() - 0.5) * 0.3, fireG * (0.15 + Math.random() * 0.25));
 
     // Tension: how close is the nearest zombie to the camera's focus?
     let threat = 0;
@@ -266,6 +299,10 @@ export class AudioEngine {
       else if (t.startsWith('A new disease')) { if (this.gate('new', 0.5, now)) this.blip(now, 520, 0.08, 0.15); }
       return;
     }
+    if (e.kind === 'world' && /Blackout/.test(t)) { if (this.gate('power', 2, now)) this.powerDown(now); return; }
+    if (e.kind === 'world' && /Power is back/.test(t)) { if (this.gate('power', 2, now)) this.blip(now, 440, 0.06, 0.2), this.blip(now + 0.15, 660, 0.06, 0.3); return; }
+    if (e.kind === 'fire' && t.startsWith('🔥')) { if (this.gate('whoosh', 0.5, now)) this.whoosh(now, s.pan, Math.max(0.2, s.g) * 0.5); return; }
+    if (e.kind === 'paper') { if (this.gate('paper', 2, now)) { this.blip(now, 784, 0.05, 0.15); this.blip(now + 0.12, 1046, 0.05, 0.25); } return; }
     if (e.kind === 'mutation') { if (this.gate('mut', 2, now)) this.mutation(now); return; }
     if (e.kind === 'care') { if (this.gate('siren', 25, now) && s.g > 0.05) this.siren(now, s.pan, Math.max(0.08, s.g) * 0.12); return; }
     if (s.g < 0.03) return;
@@ -518,6 +555,41 @@ export class AudioEngine {
       g.gain.linearRampToValueAtTime(0.08, t + i * 0.12 + 0.01);
       g.gain.setTargetAtTime(0, t + i * 0.12 + 0.05, 0.35);
     });
+  }
+
+  private thunder(t: number, pan: number, gain: number) {
+    const dur = 2.5 + Math.random() * 2;
+    const g = this.out(pan, t + dur + 1); if (!g) return;
+    const lp = this.filter('lowpass', 900, 0.5, g);
+    lp.frequency.setValueAtTime(1600, t);
+    lp.frequency.exponentialRampToValueAtTime(120, t + dur * 0.7);
+    this.noiseSrc(t, dur, lp);
+    // Rolling: a few swells after the crack.
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain * 1.4, t + 0.02);
+    g.gain.setTargetAtTime(gain * 0.5, t + 0.05, 0.15);
+    for (let k = 1; k < 4; k++) { const s = t + 0.3 + k * (0.3 + Math.random() * 0.4); g.gain.setTargetAtTime(gain * (0.6 - k * 0.12), s, 0.08); g.gain.setTargetAtTime(gain * 0.15, s + 0.2, 0.2); }
+    g.gain.setTargetAtTime(0, t + dur * 0.8, dur * 0.15);
+  }
+
+  private powerDown(t: number) {
+    const g = this.out(0, t + 2); if (!g) return;
+    const lp = this.filter('lowpass', 800, 1, g);
+    const o = this.osc('sawtooth', 120, t, 1.3, lp);
+    o.frequency.exponentialRampToValueAtTime(25, t + 1.2);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+    g.gain.linearRampToValueAtTime(0, t + 1.25);
+    this.crack(t, 0, 0.3);
+  }
+
+  private whoosh(t: number, pan: number, gain: number) {
+    const g = this.out(pan, t + 2); if (!g) return;
+    const bp = this.filter('bandpass', 300, 0.8, g);
+    bp.frequency.exponentialRampToValueAtTime(1800, t + 0.5);
+    bp.frequency.exponentialRampToValueAtTime(400, t + 1.4);
+    this.noiseSrc(t, 1.5, bp);
+    this.env(g.gain, t, gain * 2, 0.25, 1.4);
   }
 
   private heartbeat(t: number, gain: number) {

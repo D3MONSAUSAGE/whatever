@@ -5,11 +5,16 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * Orbit/zoom/pan camera with keyboard panning (WASD/arrows), Q/E rotation and
  * smooth follow of a moving target.
  */
+const rotKeys = (k: Set<string>) => k.has('q') || k.has('e') || k.has('z') || k.has('x');
+
 export class CameraRig {
   controls: OrbitControls;
   private keys = new Set<string>();
   private followPrev: THREE.Vector3 | null = null;
   private bound: number;
+  private fly: { fromT: THREE.Vector3; fromP: THREE.Vector3; toT: THREE.Vector3; toP: THREE.Vector3; t: number; dur: number } | null = null;
+  /** Called when the person grabs the camera (used to hand control back from the Director). */
+  onUserInput: (() => void) | null = null;
 
   constructor(public camera: THREE.PerspectiveCamera, dom: HTMLElement, worldSize: number) {
     this.bound = worldSize / 2;
@@ -28,7 +33,29 @@ export class CameraRig {
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', () => this.keys.clear());
+    const grab = () => { this.fly = null; this.onUserInput?.(); };
+    dom.addEventListener('pointerdown', grab);
+    dom.addEventListener('wheel', grab, { passive: true });
   }
+
+  get flying() { return this.fly !== null; }
+
+  /**
+   * Glide the camera to look at a point. dist: camera distance (default: a
+   * comfortable close-up); angle: optional new orbit angle around the target.
+   */
+  flyTo(target: THREE.Vector3, dist = 26, angle?: number, dur = 1.6) {
+    const c = this.controls;
+    const off = new THREE.Vector3().subVectors(this.camera.position, c.target);
+    if (angle !== undefined) off.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    const pitch = Math.max(0.45, Math.min(1.05, Math.asin(off.clone().normalize().y)));
+    const flat = off.setY(0).normalize();
+    const dir = flat.multiplyScalar(Math.cos(pitch)).setY(Math.sin(pitch)).normalize();
+    const toT = target.clone().setY(Math.max(0, Math.min(2, target.y)));
+    this.fly = { fromT: c.target.clone(), fromP: this.camera.position.clone(), toT, toP: toT.clone().add(dir.multiplyScalar(dist)), t: 0, dur };
+  }
+
+  set autoOrbit(on: boolean) { this.controls.autoRotate = on; this.controls.autoRotateSpeed = 0.45; }
 
   reset(worldSize: number) {
     this.bound = worldSize / 2;
@@ -57,6 +84,19 @@ export class CameraRig {
     if (k.has('s') || k.has('arrowdown')) move.sub(fwd);
     if (k.has('d') || k.has('arrowright')) move.add(right);
     if (k.has('a') || k.has('arrowleft')) move.sub(right);
+    if (move.lengthSq() > 0 || rotKeys(k)) { if (this.fly || this.controls.autoRotate) this.onUserInput?.(); this.fly = null; }
+    if (this.fly) {
+      const f = this.fly;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2;
+      c.target.lerpVectors(f.fromT, f.toT, e);
+      this.camera.position.lerpVectors(f.fromP, f.toP, e);
+      // Arc up a little mid-flight for long trips.
+      this.camera.position.y += Math.sin(e * Math.PI) * Math.min(25, f.fromT.distanceTo(f.toT) * 0.25);
+      if (f.t >= 1) this.fly = null;
+      c.update();
+      return;
+    }
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(speed);
       c.target.add(move); this.camera.position.add(move);

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 export const nightUniform = { value: 0 };
+/** 1 = power on, 0 = blackout (windows, street lights and their glow go dark). */
+export const powerUniform = { value: 1 };
 
 export interface GlowInstance { x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; color: number; building: number }
 
@@ -14,14 +16,15 @@ export function makeGlowMesh(list: GlowInstance[], mode: 'window' | 'light'): TH
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: mode === 'window' ? 0.2 : 0.5, metalness: mode === 'window' ? 0.3 : 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform;
+    sh.uniforms.uPower = powerUniform;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uPower;')
       .replace('#include <color_fragment>', mode === 'window'
         ? `#include <color_fragment>\nvec3 glowCol = vColor.rgb; diffuseColor.rgb = mix(vec3(0.58, 0.76, 0.86), vec3(0.10, 0.13, 0.2), uNight);`
         : `#include <color_fragment>\nvec3 glowCol = vColor.rgb;`)
       .replace('#include <emissivemap_fragment>', mode === 'window'
-        ? `#include <emissivemap_fragment>\ntotalEmissiveRadiance = glowCol * uNight * 2.2;`
-        : `#include <emissivemap_fragment>\ntotalEmissiveRadiance = glowCol * (0.12 + uNight * 2.6);`);
+        ? `#include <emissivemap_fragment>\ntotalEmissiveRadiance = glowCol * uNight * 2.2 * uPower;`
+        : `#include <emissivemap_fragment>\ntotalEmissiveRadiance = glowCol * (0.12 + uNight * 2.6) * mix(0.05, 1.0, uPower);`);
   };
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
   mesh.count = list.length;
@@ -60,7 +63,8 @@ export function makeHalos(list: GlowInstance[]): THREE.Points {
   const mat = new THREE.PointsMaterial({ size: 1.4, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, opacity: 1 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <opaque_fragment>', 'diffuseColor.a *= uNight * 0.85;\n#include <opaque_fragment>');
+    sh.uniforms.uPower = powerUniform;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uPower;').replace('#include <opaque_fragment>', 'diffuseColor.a *= uNight * 0.85 * uPower;\n#include <opaque_fragment>');
   };
   const pts = new THREE.Points(geo, mat);
   pts.renderOrder = 3;

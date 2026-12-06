@@ -3,7 +3,7 @@ import type { World } from '../sim/core/types';
 import { hash2 } from '../sim/core/rng';
 import { CAR_COLORS, FLOWERS, LEAF, LEAF_AUTUMN, PINE, TILE_HEIGHT } from './palette';
 import type { GlowInstance } from './glow';
-import { nightUniform } from './glow';
+import { nightUniform, powerUniform } from './glow';
 
 type Shape = 'box' | 'blob' | 'cone' | 'cyl';
 
@@ -171,7 +171,8 @@ export function buildProps(world: World): { group: THREE.Group; lights: GlowInst
   const poolMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
   poolMat.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = nightUniform;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <opaque_fragment>', 'diffuseColor.a *= uNight * 0.9;\n#include <opaque_fragment>');
+    sh.uniforms.uPower = powerUniform;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uPower;').replace('#include <opaque_fragment>', 'diffuseColor.a *= uNight * 0.9 * uPower;\n#include <opaque_fragment>');
   };
   poolMat.opacity = 1;
   const poolGeo = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2);

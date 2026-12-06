@@ -6,6 +6,9 @@ import { ResidentInspector } from './ResidentInspector';
 import { BuildingInspector } from './BuildingInspector';
 import { OutbreakPanel } from './OutbreakPanel';
 import { GamePanel, ToastView } from './GamePanel';
+import { StoriesPanel } from './StoriesPanel';
+import { Newspaper } from './Newspaper';
+import { currentWeather, powerOut, WEATHER_ICON, WEATHER_LABEL } from '../sim/events/weather';
 import { STATUS_COLORS, statusOf } from '../render/residents';
 
 const DEFAULT = { seed: 'harbor-1', population: 60, size: 96 };
@@ -25,6 +28,7 @@ export function App() {
   const [showHelp, setShowHelp] = useState(true);
   const [showLab, setShowLab] = useState(false);
   const [showGame, setShowGame] = useState(false);
+  const [showStories, setShowStories] = useState(false);
 
   useEffect(() => {
     ctl.attach(host.current!);
@@ -39,10 +43,12 @@ export function App() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'g') setShowGame((v) => !v);
       if (e.key.toLowerCase() === 'v') ctl.setInfectionView(!ctl.infectionView);
-      if (e.key === 'Escape') setShowGame(false);
+      if (e.key === 'Escape') { setShowGame(false); if (ctl.paperDay !== null) { ctl.paperDay = null; ctl.notify(); } if (ctl.director) ctl.setDirector(false); }
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
       if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
-      if (e.key.toLowerCase() === 'o') setShowLab((v) => !v);
+      if (e.key.toLowerCase() === 'o') { setShowLab((v) => !v); setShowStories(false); }
+      if (e.key.toLowerCase() === 'n') { setShowStories((v) => !v); setShowLab(false); }
+      if (e.key.toLowerCase() === 'f') ctl.setDirector(!ctl.director);
       if (e.key.toLowerCase() === 'm') { ctl.audio.setMuted(!ctl.audio.muted); ctl.notify(); }
       if (e.key.toLowerCase() === 'c') ctl.setFollow(!ctl.follow);
       const n = Number(e.key);
@@ -65,7 +71,7 @@ export function App() {
   const activeP = ctl.activePathogen !== null ? st.pathogens[ctl.activePathogen] : undefined;
 
   return (
-    <div className="app">
+    <div className={`app ${ctl.director ? 'directing' : ''}`}>
       <div
         className={`viewport ${ctl.tool !== 'select' ? 'tool' : ''}`}
         ref={host}
@@ -90,6 +96,7 @@ export function App() {
         <div className="clock">
           <span className="sky-icon">{hour >= 6 && hour < 19 ? '☀' : '☾'}</span>
           {formatClock(st.tick)}
+          <span className="wx-icon" title={`${WEATHER_LABEL[currentWeather(st)]}${powerOut(st) ? ' · Blackout' : ''}`}>{WEATHER_ICON[currentWeather(st)]}{powerOut(st) ? '⚡' : ''}</span>
         </div>
         <div className="speeds">
           <button className={ctl.paused ? 'active' : ''} onClick={() => ctl.togglePause()} title="Pause (Space)">{ctl.paused ? '▶' : '❚❚'}</button>
@@ -108,16 +115,18 @@ export function App() {
           </>}
         </div>
         <SoundControl ctl={ctl} />
-        <button className={showGame ? 'active' : ''} onClick={() => setShowGame(!showGame)} title="New town, reset, save & load (T)">🏙 Town</button>
-        <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁 Infection view</button>
-        <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => setShowLab(!showLab)} title="Outbreak Lab (O)">☣ Outbreak</button>
+        <button className={showGame ? 'active' : ''} onClick={() => setShowGame(!showGame)} title="New town, reset, save & load (T)">🏙<span className="lbl"> Town</span></button>
+        <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁<span className="lbl"> Infection</span></button>
+        <button className={showStories ? 'active' : ''} onClick={() => { setShowStories(!showStories); setShowLab(false); }} title="Stories, heroes & newspapers (N)">📖<span className="lbl"> Stories</span></button>
+        <button className={`director-toggle ${ctl.director ? 'active' : ''}`} onClick={() => ctl.setDirector(!ctl.director)} title="Director: the camera finds the action by itself (F)">🎬<span className="lbl"> Director</span></button>
+        <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => { setShowLab(!showLab); setShowStories(false); }} title="Outbreak Lab (O)">☣<span className="lbl"> Outbreak</span></button>
       </header>
 
 
       {showLab && <OutbreakPanel key={ctl.generation} ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
       {ctl.tool !== 'select' && (
         <div className="panel tool-banner">
-          {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}` : `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`}
+          {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}` : ctl.tool === 'fire' ? '🔥 Click a building to set it on fire' : `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`}
           <button onClick={() => ctl.setTool('select')}>Done (Esc)</button>
         </div>
       )}
@@ -127,6 +136,14 @@ export function App() {
 
       <EventLog ctl={ctl} />
       <ToastView ctl={ctl} />
+      {showStories && <StoriesPanel key={ctl.generation} ctl={ctl} onClose={() => setShowStories(false)} />}
+      {ctl.director && (
+        <>
+          <div className="letterbox top" /><div className="letterbox bottom" />
+          <div className="director-caption">🎬 {ctl.directorShot?.text ?? 'Looking for the action…'}<span className="muted small"> · drag or press F to take over</span></div>
+        </>
+      )}
+      {ctl.paperDay !== null && <Newspaper ctl={ctl} day={ctl.paperDay} onClose={() => { ctl.paperDay = null; ctl.notify(); }} />}
       {ctl.infectionView && <ViewLegend ctl={ctl} />}
       {showGame && <GamePanel ctl={ctl} onClose={() => setShowGame(false)} />}
 
@@ -141,7 +158,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · T town &amp; saves · V infection view</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · T town &amp; saves · V infection view · N stories · F director</div>
         </div>
       )}
     </div>
@@ -153,7 +170,8 @@ function EventLog({ ctl }: { ctl: SimController }) {
   return (
     <div className="panel log">
       {ev.map((e, i) => (
-        <div key={`${e.tick}-${i}`} className={`log-row k-${e.kind}`} onClick={() => e.actors[0] !== undefined && ctl.select({ kind: 'resident', id: e.actors[0] })}>
+        <div key={`${e.tick}-${i}`} className={`log-row k-${e.kind}`} title={e.x !== undefined ? 'Go there' : undefined}
+          onClick={() => { if (e.x !== undefined) ctl.jumpTo(e.x, e.z!, e.actors[0] ?? null); else if (e.actors[0] !== undefined) ctl.select({ kind: 'resident', id: e.actors[0] }); }}>
           <span className="log-time">{formatClock(e.tick).split('· ')[1]}</span> {e.text}
         </div>
       ))}

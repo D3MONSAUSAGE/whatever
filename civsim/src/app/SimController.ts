@@ -5,13 +5,15 @@ import { hourOfDay } from '../sim/core/clock';
 import { WorldRenderer } from '../render/WorldRenderer';
 import { AudioEngine } from '../audio/AudioEngine';
 import { formatClock } from '../sim/core/clock';
+import * as THREE from 'three';
+import type { SimEvent } from '../sim/core/types';
 import { deleteSave, downloadFile, listSaves, readFile, readSave, writeSave, type SaveMeta } from './saves';
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error'; action?: { label: string; run: () => void } }
 const AUTOSAVE_SECONDS = 60;
 
 export type Selection = { kind: 'resident' | 'building'; id: number } | null;
-export type Tool = 'select' | 'infect' | 'zombie';
+export type Tool = 'select' | 'infect' | 'zombie' | 'fire';
 
 export const SPEEDS = [1, 2, 4, 8, 16, 32] as const;
 const MAX_TICKS_PER_FRAME = 60;
@@ -44,6 +46,15 @@ export class SimController {
   tool: Tool = 'select';
   /** Infection view: colour people by health, label buildings with who's inside. */
   infectionView = false;
+  /** Cinematic auto-camera. */
+  director = false;
+  directorShot: { text: string; tick: number } | null = null;
+  /** Newspaper the UI should offer/open (day number). */
+  paperDay: number | null = null;
+  private directorTimer = 0;
+  private directorFollow: number | null = null;
+  private directorSeen = new Set<SimEvent>();
+  private lastPaperEvent: SimEvent | null = null;
   /** Pathogen the god-mode tools use. */
   activePathogen: number | null = null;
   audio = new AudioEngine();
@@ -100,7 +111,9 @@ export class SimController {
     const st = this.sim.state;
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
     const sel = this.selection?.kind === 'resident' ? this.selection.id : null;
-    this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView);
+    if (this.director && this.renderer) this.directorStep(dt);
+    this.watchPapers();
+    this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView, this.director ? this.directorFollow : null, this.paused);
     const rd = this.renderer;
     if (rd && this.audio.started) {
       const fr = sel !== null && this.follow ? st.residents[sel] : undefined;
@@ -109,6 +122,8 @@ export class SimController {
         listener: { camera: rd.camera, target: rd.rig.controls.target },
         position: (id) => rd.residentPosition(id, st),
         followFear: fr && fr.condition !== 'dead' && fr.condition !== 'zombie' ? fr.needs.fear : null,
+        rain: rd.weather.rain, strikes: rd.weather.strikes,
+        fires: st.fires.filter((x) => !x.out).map((x) => { const b = st.world.buildings[x.building]; return new THREE.Vector3(b.x + b.w / 2 - st.world.width / 2, 2, b.z + b.d / 2 - st.world.height / 2); }),
       });
     }
     if (this.renderer) Object.assign(this.perf, { fps: this.renderer.stats.fps, drawCalls: this.renderer.stats.drawCalls, triangles: this.renderer.stats.triangles });
@@ -127,6 +142,7 @@ export class SimController {
 
   private replace(sim: Simulation) {
     this.sim = sim;
+    this.lastPaperEvent = null; this.paperDay = null; this.directorFollow = null; this.directorShot = null;
     this.selection = null; this.follow = false; this.acc = 0; this.tool = 'select'; this.activePathogen = null;
     this.generation++;
     this.autosaveIn = AUTOSAVE_SECONDS;
@@ -232,6 +248,95 @@ export class SimController {
   dispatch(cmd: Command) {
     if (this.sim.state.pathogens.length === 0) this.checkpoint = { json: this.sim.toJSON(), clock: formatClock(this.sim.state.tick) };
     this.sim.dispatch(cmd); this.audio.click(); this.notify(); }
+  // ------------------------------------------------------------ stories & director
+
+  /** Fly the camera to a tile position; optionally follow a resident once there. */
+  jumpTo(x: number, z: number, followId: number | null = null) {
+    const rd = this.renderer;
+    if (!rd) return;
+    const W = this.sim.state.world.width, H = this.sim.state.world.height;
+    this.setDirector(false);
+    rd.rig.flyTo(new THREE.Vector3(x - W / 2, 0.3, z - H / 2), 24);
+    if (followId !== null) {
+      const r = this.sim.state.residents[followId];
+      if (r) this.select({ kind: 'resident', id: followId }, r.condition !== 'dead');
+    }
+  }
+
+  setDirector(on: boolean) {
+    if (this.director === on) return;
+    this.director = on;
+    this.directorTimer = 0;
+    this.directorFollow = null;
+    if (this.renderer) {
+      this.renderer.rig.autoOrbit = on;
+      this.renderer.rig.onUserInput = on ? () => { this.setDirector(false); this.showToast('🎬 Director off: you have the camera'); } : null;
+    }
+    if (on) { this.follow = false; this.directorShot = null; this.selection = null; this.tool = 'select'; }
+    this.notify();
+  }
+
+  /** Pick something interesting to look at every few seconds. */
+  private directorStep(dt: number) {
+    const rd = this.renderer!;
+    this.directorTimer -= dt;
+    const st = this.sim.state;
+    if (this.directorFollow !== null) {
+      const r = st.residents[this.directorFollow];
+      if (!r || r.condition === 'dead' || r.state === 'inside') this.directorFollow = null;
+    }
+    if (this.directorTimer > 0 || rd.rig.flying) return;
+    const W = st.world.width, H = st.world.height;
+    const recent = st.story.feed.filter((e) => e.x !== undefined && st.tick - e.tick < 900 && !this.directorSeen.has(e));
+    const score = (e: SimEvent) => (e.kind === 'story' ? 6 : e.kind === 'fire' ? 5 : /broke into/.test(e.text) ? 5 : /turned into|stopped/.test(e.text) ? 4 : 2) - (st.tick - e.tick) / 400;
+    recent.sort((a, b) => score(b) - score(a));
+    let shot: { x: number; z: number; text: string; follow: number | null; dist: number } | null = null;
+    const ev = recent[0];
+    if (ev) {
+      this.directorSeen.add(ev);
+      if (this.directorSeen.size > 400) this.directorSeen = new Set([...this.directorSeen].slice(-200));
+      const actor = ev.actors[0] !== undefined ? st.residents[ev.actors[0]] : undefined;
+      const followable = actor && actor.condition !== 'dead' && actor.condition !== 'zombie' && actor.state !== 'inside';
+      shot = { x: ev.x!, z: ev.z!, text: ev.text, follow: followable ? actor!.id : null, dist: 20 + Math.random() * 10 };
+    } else {
+      const burning = st.fires.find((f) => !f.out);
+      const chase = st.zombies.find((z) => z.targetId !== null);
+      if (burning && Math.random() < 0.6) {
+        const b = st.world.buildings[burning.building];
+        shot = { x: b.x + b.w / 2, z: b.z + b.d / 2, text: `Fire at ${b.name}`, follow: null, dist: 26 };
+      } else if (chase && Math.random() < 0.7) {
+        const r = st.residents[chase.targetId!];
+        shot = { x: chase.x, z: chase.z, text: `${r ? `${r.firstName} ${r.lastName}` : 'Someone'} is being chased`, follow: r && r.state !== 'inside' ? r.id : null, dist: 18 };
+      } else {
+        const out = st.residents.filter((r) => r.state !== 'inside' && r.condition !== 'dead' && r.condition !== 'zombie');
+        const r = out.length ? out[Math.floor(Math.random() * out.length)] : null;
+        if (r && Math.random() < 0.6) shot = { x: r.x, z: r.z, text: `${r.firstName} ${r.lastName}, out and about`, follow: r.id, dist: 16 + Math.random() * 8 };
+        else shot = { x: W / 2 + (Math.random() - 0.5) * W * 0.4, z: H / 2 + (Math.random() - 0.5) * H * 0.4, text: 'Over the town', follow: null, dist: 55 + Math.random() * 25 };
+      }
+    }
+    this.directorFollow = shot.follow;
+    this.directorShot = { text: shot.text, tick: st.tick };
+    rd.rig.flyTo(new THREE.Vector3(shot.x - W / 2, 0.3, shot.z - H / 2), shot.dist, (Math.random() - 0.5) * 1.6, 2.2);
+    this.directorTimer = 7 + Math.random() * 5;
+  }
+
+  /** Notice when a newspaper is published. */
+  private watchPapers() {
+    const evs = this.sim.state.events;
+    const last = evs[evs.length - 1];
+    if (!last || last === this.lastPaperEvent) return;
+    for (let i = evs.length - 1; i >= 0 && evs[i] !== this.lastPaperEvent; i--) {
+      if (evs[i].kind === 'paper') {
+        const day = this.sim.state.story.days[this.sim.state.story.days.length - 1]?.day ?? null;
+        if (day !== null && this.lastPaperEvent !== null) {
+          this.showToast(evs[i].text, 'info', { label: 'Read it', run: () => { this.paperDay = day; this.notify(); } });
+        }
+        break;
+      }
+    }
+    this.lastPaperEvent = last;
+  }
+
   setInfectionView(on: boolean) { this.infectionView = on; this.notify(); }
   setTool(t: Tool) { this.tool = t; this.notify(); }
   setActivePathogen(id: number | null) { this.activePathogen = id; this.notify(); }
@@ -243,6 +348,11 @@ export class SimController {
     if (this.tool === 'zombie' && pid !== null) {
       const t = this.renderer.pickTile(clientX, clientY);
       if (t) this.dispatch({ type: 'spawnZombies', pathogen: pid, count: 1, x: t.x, z: t.z });
+      return;
+    }
+    if (this.tool === 'fire') {
+      const b = this.renderer.pickBuilding(clientX, clientY);
+      if (b !== null) this.dispatch({ type: 'fire', building: b });
       return;
     }
     const r = this.renderer.pickResident(clientX, clientY);

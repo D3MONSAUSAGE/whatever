@@ -124,6 +124,8 @@ export interface Pathogen {
   traits: PathogenTraits;
   createdTick: number;
   stats: { infected: number; deaths: number; turned: number; recovered: number; mutations: number };
+  /** First person to catch it. */
+  patientZero: number | null;
 }
 
 export type Condition = 'healthy' | 'incubating' | 'sick' | 'recovered' | 'dead' | 'zombie';
@@ -144,6 +146,8 @@ export interface Zombie {
   siegeId: number | null;
   nextThink: number;
   biteReadyTick: number;
+  /** People this zombie has bitten. */
+  bites: number;
 }
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
@@ -187,9 +191,46 @@ export interface Resident {
   running: boolean;
   fightTarget: number | null;
   lastScareTick: number;
+  /** Story stats: zombies stopped, doors held, people they passed a disease on to. */
+  feats: { stopped: number; held: number; spread: number };
 }
 
-export interface SimEvent { tick: number; kind: string; text: string; actors: number[] }
+export interface SimEvent {
+  tick: number; kind: string; text: string; actors: number[];
+  /** Where it happened (tile coords), for jump-to-camera and effects. */
+  x?: number; z?: number;
+}
+
+export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'storm' | 'fog';
+
+export interface Fire { building: number; started: number; ends: number; out: boolean; wasAccessible: boolean }
+
+/** End-of-day summary, the raw material for the newspaper. */
+export interface DaySummary {
+  day: number;
+  /** Totals at the end of the day. */
+  alive: number; infected: number; zombies: number; dead: number; recovered: number; population: number;
+  /** What happened during the day. */
+  deaths: number; infections: number; turned: number; stopped: number; breakins: number; fires: number; recoveries: number;
+  weather: WeatherKind[];
+  stories: { text: string; weight: number; actor?: number }[];
+  lost: string[];
+  hero: { id: number; name: string; stopped: number } | null;
+}
+
+export interface StoryState {
+  /** Milestones already reported (so each story is told once). */
+  flags: Record<string, number>;
+  /** Highlight-worthy events, kept longer than the main log. */
+  feed: SimEvent[];
+  days: DaySummary[];
+  /** Running totals; day summaries are deltas of these. */
+  totals: { deaths: number; infections: number; turned: number; stopped: number; breakins: number; fires: number; recoveries: number };
+  dayStart: StoryState['totals'];
+  today: { stories: DaySummary['stories']; lost: string[]; stoppedBy: Record<number, number>; weather: WeatherKind[] };
+  /** Whether an outbreak is in progress (for the "outbreak over" story). */
+  outbreakActive: boolean;
+}
 
 export interface SimConfig { seed: string; population: number; size: number }
 
@@ -209,4 +250,9 @@ export interface SimState {
   commandLog: { tick: number; cmd: unknown }[];
   /** Buildings zombies have broken into: building id → last break-in tick and how many times. */
   breaches: Record<number, { tick: number; count: number }>;
+  /** God-mode weather override; otherwise weather follows a seeded forecast. */
+  weather: { override: WeatherKind | null; until: number };
+  power: { outUntil: number };
+  fires: Fire[];
+  story: StoryState;
 }

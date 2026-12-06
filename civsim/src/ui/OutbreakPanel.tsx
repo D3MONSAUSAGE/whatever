@@ -3,6 +3,8 @@ import type { SimController } from '../app/SimController';
 import type { Command } from '../sim/engine';
 import type { HistoryPoint, Pathogen, PathogenTraits, PresetId, SpreadMode } from '../sim/core/types';
 import { PRESETS, TRAIT_RANGES } from '../sim/outbreak/pathogens';
+import type { WeatherKind } from '../sim/core/types';
+import { currentWeather, powerOut, WEATHER_ICON, WEATHER_LABEL } from '../sim/events/weather';
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 type NumKey = keyof typeof TRAIT_RANGES;
@@ -12,6 +14,8 @@ const SCENARIOS: { label: string; hint: string; run: (ctl: SimController) => voi
   { label: '🔥 Rage outbreak', hint: 'Two fast, furious zombies appear on the outskirts.', run: (c) => { const id = add(c, 'rage'); c.dispatch({ type: 'spawnZombies', pathogen: id, count: 2 }); } },
   { label: '🤧 Flu season', hint: 'Four people catch a very contagious, mostly harmless flu.', run: (c) => { const id = add(c, 'flu'); c.dispatch({ type: 'infect', pathogen: id, random: 4 }); } },
   { label: '☠ Grey Plague', hint: 'Two carriers of a slow, deadly, frightening plague.', run: (c) => { const id = add(c, 'plague'); c.dispatch({ type: 'infect', pathogen: id, random: 2 }); } },
+  { label: '⛈ Night of the dead', hint: 'A storm knocks the power out as zombies close in.', run: (c) => { c.dispatch({ type: 'weather', kind: 'storm', hours: 8 }); c.dispatch({ type: 'power', hours: 8 }); const id = add(c, 'zombie'); c.dispatch({ type: 'spawnZombies', pathogen: id, count: 6 }); } },
+  { label: '🌫 Fog of fear', hint: 'Thick fog hides a handful of fast zombies.', run: (c) => { c.dispatch({ type: 'weather', kind: 'fog', hours: 10 }); const id = add(c, 'rage'); c.dispatch({ type: 'spawnZombies', pathogen: id, count: 3 }); } },
   { label: '⚔ Double trouble', hint: 'Flu sweeps the town while zombies arrive.', run: (c) => { const f = add(c, 'flu'); c.dispatch({ type: 'infect', pathogen: f, random: 4 }); const z = add(c, 'zombie'); c.dispatch({ type: 'spawnZombies', pathogen: z, count: 3 }); } },
 ];
 
@@ -47,6 +51,8 @@ export function OutbreakPanel({ ctl, onClose }: { ctl: SimController; onClose: (
       <div className="scenarios">
         {SCENARIOS.map((s) => <button key={s.label} title={s.hint} onClick={() => s.run(ctl)}>{s.label}</button>)}
       </div>
+
+      <WorldEvents ctl={ctl} />
 
       <h4>Diseases</h4>
       <div className="pathogens">
@@ -163,5 +169,33 @@ function Chart({ history, total }: { history: HistoryPoint[]; total: number }) {
         {series.map(([k, c, f]) => <span key={k}><i style={{ background: c }} />{k} {f(last)}</span>)}
       </div>
     </div>
+  );
+}
+
+function WorldEvents({ ctl }: { ctl: SimController }) {
+  const st = ctl.sim.state;
+  const wx = currentWeather(st);
+  const forced = st.weather.override !== null && st.tick < st.weather.until;
+  const out = powerOut(st);
+  const burning = st.fires.filter((f) => !f.out).length;
+  const kinds: WeatherKind[] = ['clear', 'cloudy', 'rain', 'storm', 'fog'];
+  return (
+    <>
+      <h4>World events</h4>
+      <div className="seg wx">
+        <button className={!forced ? 'active' : ''} title="Follow the forecast" onClick={() => ctl.dispatch({ type: 'weather', kind: 'auto' })}>Auto</button>
+        {kinds.map((k) => (
+          <button key={k} className={forced && wx === k ? 'active' : ''} title={`${WEATHER_LABEL[k]} for 6 hours`} onClick={() => ctl.dispatch({ type: 'weather', kind: k, hours: 6 })}>{WEATHER_ICON[k]}</button>
+        ))}
+      </div>
+      <div className="muted small">Now: {WEATHER_ICON[wx]} {WEATHER_LABEL[wx]}{forced ? ' (your choice)' : ' (forecast)'}. Rain keeps people in, fog and storms hide zombies.</div>
+      <div className="tools" style={{ marginTop: 6 }}>
+        {out ? <button onClick={() => ctl.dispatch({ type: 'power', hours: 0 })}>💡 Restore power</button>
+             : <button title="Lights out for 6 hours: at night nobody can see the zombies coming" onClick={() => ctl.dispatch({ type: 'power', hours: 6 })}>⚡ Blackout</button>}
+        <button onClick={() => ctl.dispatch({ type: 'fire' })}>🔥 Random fire</button>
+        <button className={ctl.tool === 'fire' ? 'active' : ''} onClick={() => ctl.setTool(ctl.tool === 'fire' ? 'select' : 'fire')}>🎯 Click a building to burn</button>
+      </div>
+      {burning > 0 && <div className="muted small">🔥 {burning} building{burning > 1 ? 's' : ''} burning. Fires can spread in dry weather; rain puts them out sooner.</div>}
+    </>
   );
 }

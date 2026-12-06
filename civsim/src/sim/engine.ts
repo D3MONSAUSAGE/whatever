@@ -10,7 +10,13 @@ import {
   type OutbreakCommand, type OutbreakCtx, type Threat,
 } from './outbreak/outbreak';
 
-export type Command = OutbreakCommand;
+import { applyWorldCommand, isWorldCommand, type WorldCommand } from './events/commands';
+import { stepFires } from './events/fires';
+import { isHighlight, newStoryState, stepStories } from './events/stories';
+import { evacuate } from './agents/brain';
+
+export type Command = OutbreakCommand | WorldCommand;
+const MAX_FEED = 250;
 
 const MAX_EVENTS = 400;
 
@@ -42,6 +48,7 @@ export class Simulation {
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
       pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
+      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(),
     };
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
@@ -57,6 +64,13 @@ export class Simulation {
       for (const r of s.residents) Object.assign(r, { condition: 'healthy', infection: null, immune: [], running: false, fightTarget: null, lastScareTick: -99999 });
     }
     s.breaches ??= {};
+    s.weather ??= { override: null, until: 0 };
+    s.power ??= { outUntil: -1 };
+    s.fires ??= [];
+    s.story ??= newStoryState();
+    for (const r of s.residents) r.feats ??= { stopped: 0, held: 0, spread: 0 };
+    for (const z of s.zombies) z.bites ??= 0;
+    for (const p of s.pathogens) p.patientZero ??= null;
     return new Simulation(s);
   }
 
@@ -64,18 +78,40 @@ export class Simulation {
     return JSON.stringify(this.state);
   }
 
+  private _ctx: OutbreakCtx | null = null;
   private ctx(): OutbreakCtx {
-    return { state: this.state, nav: this.nav, rng: this.rng, log: (k, t, a) => this.log(k, t, a), threats: this.threats };
+    if (this._ctx && this._ctx.state === this.state) return this._ctx;
+    const ctx: OutbreakCtx = {
+      state: this.state, nav: this.nav, rng: this.rng, threats: this.threats,
+      log: (k, t, a, x, z) => this.log(k, t, a, x, z),
+      evacuate: (r) => evacuate(ctx, r),
+    };
+    return (this._ctx = ctx);
   }
 
   /** Apply a god-mode command now (always between ticks) and record it. */
   dispatch(cmd: Command) {
     this.state.commandLog.push({ tick: this.state.tick, cmd });
-    applyOutbreakCommand(this.ctx(), cmd);
+    if (isWorldCommand(cmd)) applyWorldCommand(this.ctx(), cmd);
+    else applyOutbreakCommand(this.ctx(), cmd);
   }
 
-  log(kind: string, text: string, actors: number[]) {
+  log(kind: string, text: string, actors: number[], x?: number, z?: number) {
     const ev: SimEvent = { tick: this.state.tick, kind, text, actors };
+    if (x === undefined && actors.length) {
+      // Where it happened: the first actor's spot (or the building they're in).
+      const r = this.state.residents[actors[0]];
+      if (r) {
+        const b = r.state === 'inside' && r.insideId !== null ? this.state.world.buildings[r.insideId] : null;
+        x = b ? b.x + b.w / 2 : r.x; z = b ? b.z + b.d / 2 : r.z;
+      }
+    }
+    if (x !== undefined && z !== undefined) { ev.x = Math.round(x * 10) / 10; ev.z = Math.round(z * 10) / 10; }
+    if (isHighlight(kind, text)) {
+      const feed = this.state.story.feed;
+      feed.push(ev);
+      if (feed.length > MAX_FEED) feed.splice(0, feed.length - MAX_FEED);
+    }
     this.state.events.push(ev);
     if (this.state.events.length > MAX_EVENTS) this.state.events.splice(0, this.state.events.length - MAX_EVENTS);
   }
@@ -92,6 +128,8 @@ export class Simulation {
       stepDisease(ctx, this.buckets);
       stepMutation(ctx);
     }
+    stepFires(ctx);
+    stepStories(ctx);
     sampleHistory(this.state);
     this.state.tick++;
   }

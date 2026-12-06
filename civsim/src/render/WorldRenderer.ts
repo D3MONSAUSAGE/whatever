@@ -8,6 +8,10 @@ import { ResidentMeshes } from './residents';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
 import { BuildingLabels } from './labels';
+import { WeatherFx } from './weatherFx';
+import { EffectsFx } from './fx';
+import { powerUniform } from './glow';
+import { currentWeather, powerOut } from '../sim/events/weather';
 
 /**
  * Three.js view of a SimState. Reads state only; never mutates it.
@@ -28,6 +32,8 @@ export class WorldRenderer {
   private windowTimer = 0;
   private time = 0;
   private labels: BuildingLabels;
+  weather = new WeatherFx();
+  fx = new EffectsFx();
   stats = { fps: 0, drawCalls: 0, triangles: 0 };
   private fpsAcc = 0; private fpsFrames = 0;
 
@@ -42,7 +48,7 @@ export class WorldRenderer {
     this.labels = new BuildingLabels(container);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.3, 1500);
     this.scene.fog = new THREE.Fog(0xcde6ff, 120, 420);
-    this.scene.add(this.staticGroup, this.residents.group);
+    this.scene.add(this.staticGroup, this.residents.group, this.weather.group, this.fx.group);
     window.addEventListener('resize', this.resize);
     this.resize();
   }
@@ -58,6 +64,7 @@ export class WorldRenderer {
   setWorld(world: World) {
     this.world = world;
     this.labels.reset();
+    this.fx.reset();
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -79,18 +86,25 @@ export class WorldRenderer {
     else this.rig.reset(world.width);
   }
 
-  render(state: SimState, alpha: number, dt: number, hour: number, selected: number | null, follow: boolean, infectionView = false) {
+  render(state: SimState, alpha: number, dt: number, hour: number, selected: number | null, follow: boolean, infectionView = false, followOverride: number | null = null, paused = false) {
     if (!this.world) return;
     this.time += dt;
     this.sky.update(hour, this.time, this.scene, this.renderer, this.camera.position.y);
     nightUniform.value = this.sky.night;
+    const camDist0 = this.rig ? this.camera.position.distanceTo(this.rig.controls.target) : 60;
+    this.weather.update(currentWeather(state), dt, this.time, this.rig ? this.rig.controls.target : new THREE.Vector3(), camDist0, paused, this.camera.position.y);
+    this.sky.applyWeather(this.scene, this.weather.overcast, this.weather.fog, this.weather.flash);
+    const power = powerOut(state) ? 0 : 1;
+    powerUniform.value += (power - powerUniform.value) * Math.min(1, dt * (power ? 1.5 : 8));
+    this.fx.update(state, this.time);
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.time;
     if (infectionView) this.renderer.toneMappingExposure *= 0.72; // dim the town so status colours pop
     const camDist = this.rig ? this.camera.position.distanceTo(this.rig.controls.target) : 60;
     this.residents.update(this.world, state.residents, state.zombies, state.pathogens, alpha, this.time, selected, { on: infectionView, camDist });
     this.windowTimer -= dt;
     if (this.windowTimer <= 0 && this.buildings) { updateWindowLights(this.buildings, state.world); this.windowTimer = 0.5; }
-    const fp = follow && selected !== null ? this.residentPosition(selected, state) : null;
+    const fid = followOverride ?? (follow ? selected : null);
+    const fp = fid !== null ? this.residentPosition(fid, state) : null;
     this.rig.update(dt, fp);
     this.renderer.render(this.scene, this.camera);
     this.labels.setVisible(infectionView);

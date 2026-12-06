@@ -6,6 +6,8 @@ import { findPath } from '../nav/astar';
 import type { NavGrid } from '../nav/navGrid';
 import { HAIR, PANTS, SHIRTS, SKIN } from '../agents/population';
 import { PRESETS, TRAIT_RANGES, clampTraits } from './pathogens';
+import { onInfected, onLost, onStopped } from '../events/stories';
+import { conditions } from '../events/weather';
 
 export interface Threat { x: number; z: number; d: number; zombieId: number }
 
@@ -13,7 +15,9 @@ export interface OutbreakCtx {
   state: SimState;
   nav: NavGrid;
   rng: Rng;
-  log: (kind: string, text: string, actors: number[]) => void;
+  log: (kind: string, text: string, actors: number[], x?: number, z?: number) => void;
+  /** Get a resident out of whatever building they are in (fires, evacuations). */
+  evacuate: (r: Resident) => void;
   /** Recomputed every tick, never saved: nearest zombie seen by each outdoor resident. */
   threats: Map<number, Threat>;
 }
@@ -56,7 +60,7 @@ export class Buckets {
 
 // ------------------------------------------------------------------ infection lifecycle
 
-export function infect(ctx: OutbreakCtx, r: Resident, pid: number, cause: string): boolean {
+export function infect(ctx: OutbreakCtx, r: Resident, pid: number, cause: string, source: { resident?: Resident; zombie?: Zombie } = {}): boolean {
   if (!susceptible(r, pid)) return false;
   const p = ctx.state.pathogens[pid];
   const t = ctx.state.tick;
@@ -64,6 +68,7 @@ export function infect(ctx: OutbreakCtx, r: Resident, pid: number, cause: string
   r.condition = 'incubating';
   r.infection = { pathogen: pid, stage: 'incubating', since: t, stageEnds: t + Math.max(1, Math.round(inc)) };
   p.stats.infected++;
+  onInfected(ctx, r, pid, source);
   if (cause) {
     r.memories.push({ tick: t, text: cause, importance: 0.9 });
     ctx.log('outbreak', `${name(r)}: ${cause.toLowerCase()}`, [r.id]);
@@ -108,6 +113,7 @@ function die(ctx: OutbreakCtx, r: Resident, p: Pathogen) {
   r.needs.health = 0;
   p.stats.deaths++;
   ctx.log('outbreak', `${name(r)} died of ${p.name}`, [r.id]);
+  onLost(ctx, r, 'died', p.name, p.stats.deaths === 1);
   grieve(ctx, r, `died of ${p.name}`);
 }
 
@@ -116,7 +122,7 @@ function newZombie(ctx: OutbreakCtx, pid: number, x: number, z: number, appearan
     id: ctx.state.nextZombieId++, fromResident: from, pathogen: pid, appearance,
     x, z, prevX: x, prevZ: z, heading: ctx.rng.range(-Math.PI, Math.PI), stride: 0,
     path: [], pathIndex: 0, targetId: null, siegeId: null,
-    nextThink: ctx.state.tick + ctx.rng.int(0, 10), biteReadyTick: ctx.state.tick + 20,
+    nextThink: ctx.state.tick + ctx.rng.int(0, 10), biteReadyTick: ctx.state.tick + 20, bites: 0,
   };
   ctx.state.zombies.push(zb);
   return zb;
@@ -131,14 +137,15 @@ function turn(ctx: OutbreakCtx, r: Resident, p: Pathogen) {
   r.infection = null;
   r.state = 'outside'; r.insideId = null; r.path = []; r.running = false;
   p.stats.turned++;
-  newZombie(ctx, p.id, r.x, r.z, r.appearance, r.id);
+  const zb = newZombie(ctx, p.id, r.x, r.z, r.appearance, r.id);
   r.memories.push({ tick: ctx.state.tick, text: `Turned into a zombie (${p.name})`, importance: 1 });
   ctx.log('outbreak', `${name(r)} turned into a zombie${inside ? ` inside ${inside.name}` : ''}!`, [r.id]);
+  onLost(ctx, r, 'turned', p.name, p.stats.turned === 1);
   grieve(ctx, r, 'turned into a zombie');
   if (inside && inside.occupants.length) {
     panicBuilding(ctx, inside, `Saw ${r.firstName} turn into a zombie at ${inside.name}`);
     const victims = inside.occupants.map((id) => ctx.state.residents[id]).filter((o) => susceptible(o, p.id));
-    if (victims.length && ctx.rng.chance(0.15 + p.traits.aggression * 0.3)) infect(ctx, ctx.rng.pick(victims), p.id, `Bitten by ${r.firstName} at ${inside.name}`);
+    if (victims.length && ctx.rng.chance(0.15 + p.traits.aggression * 0.3)) infect(ctx, ctx.rng.pick(victims), p.id, `Bitten by ${r.firstName} at ${inside.name}`, { zombie: zb });
   }
 }
 
@@ -147,7 +154,7 @@ function recover(ctx: OutbreakCtx, r: Resident, p: Pathogen | null, silent = fal
   if (p && !r.immune.includes(p.id)) r.immune.push(p.id);
   r.infection = null;
   r.needs.health = Math.max(r.needs.health, 35);
-  if (p) p.stats.recovered++;
+  if (p) { p.stats.recovered++; ctx.state.story.totals.recoveries++; }
   if (!silent && p) {
     r.memories.push({ tick: ctx.state.tick, text: `Recovered from ${p.name}`, importance: 0.7 });
     if (p.stats.recovered <= 12) ctx.log('outbreak', `${name(r)} recovered from ${p.name}`, [r.id]);
@@ -166,8 +173,9 @@ function inHospital(ctx: OutbreakCtx, r: Resident): Building | null {
 export function perceive(ctx: OutbreakCtx, buckets: Buckets) {
   ctx.threats.clear();
   const { residents } = ctx.state;
+  const see = SEE_RADIUS * conditions(ctx.state).sight; // fog, storms and blackouts hide zombies
   for (const zb of ctx.state.zombies) {
-    for (const r of buckets.near(residents, zb.x, zb.z, SEE_RADIUS)) {
+    for (const r of buckets.near(residents, zb.x, zb.z, see)) {
       const d = Math.hypot(r.x - zb.x, r.z - zb.z);
       const cur = ctx.threats.get(r.id);
       if (!cur || d < cur.d) ctx.threats.set(r.id, { x: zb.x, z: zb.z, d, zombieId: zb.id });
@@ -238,14 +246,14 @@ export function stepDisease(ctx: OutbreakCtx, buckets: Buckets) {
         if (oid === r.id) continue;
         const o = residents[oid];
         if (inf.stage === 'sick' && T.visibility > 0.3 && isAlive(o)) o.needs.fear = Math.min(100, o.needs.fear + T.visibility * 0.02);
-        if (susceptible(o, p.id) && ctx.rng.chance((strength * 0.0002) / crowd)) infect(ctx, o, p.id, '');
+        if (susceptible(o, p.id) && ctx.rng.chance((strength * 0.0002) / crowd)) infect(ctx, o, p.id, '', { resident: r });
       }
     } else if (r.state !== 'inside') {
       const radius = T.spread === 'airborne' ? 2.6 : 1.2;
       for (const o of buckets.near(residents, r.x, r.z, radius)) {
         if (o.id === r.id) continue;
         if (inf.stage === 'sick' && T.visibility > 0.3) o.needs.fear = Math.min(100, o.needs.fear + T.visibility * 0.15);
-        if (susceptible(o, p.id) && ctx.rng.chance(strength * 0.006)) infect(ctx, o, p.id, '');
+        if (susceptible(o, p.id) && ctx.rng.chance(strength * 0.006)) infect(ctx, o, p.id, '', { resident: r });
       }
     }
   }
@@ -288,6 +296,7 @@ function setPath(ctx: OutbreakCtx, zb: Zombie, gx: number, gz: number, maxExpand
 export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
   const { residents, world, pathogens } = ctx.state;
   const t = ctx.state.tick;
+  const sight = conditions(ctx.state).sight;
   for (const zb of [...ctx.state.zombies]) {
     if (!ctx.state.zombies.includes(zb)) continue; // stopped earlier this tick
     zb.prevX = zb.x; zb.prevZ = zb.z;
@@ -298,7 +307,8 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
 
     if (t >= zb.nextThink) {
       zb.nextThink = t + 12 + ctx.rng.int(0, 8);
-      const prey = buckets.near(residents, zb.x, zb.z, T.zombieSense);
+      const sense = T.zombieSense * (0.6 + 0.4 * sight);
+      const prey = buckets.near(residents, zb.x, zb.z, sense);
       let best: Resident | null = null, bd = Infinity;
       for (const r of prey) { const d = Math.hypot(r.x - zb.x, r.z - zb.z); if (d < bd) { bd = d; best = r; } }
       if (best) {
@@ -311,7 +321,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         for (const b of world.buildings) {
           if (!b.occupants.length) continue;
           const d = Math.hypot(b.door.x + 0.5 - zb.x, b.door.z + 0.5 - zb.z);
-          if (d < T.zombieSense * 1.3 && d < sd) { sd = d; siege = b; }
+          if (d < sense * 1.3 && d < sd) { sd = d; siege = b; }
         }
         if (siege && zb.siegeId !== siege.id) { zb.siegeId = siege.id; setPath(ctx, zb, siege.door.x, siege.door.z); }
         else if (!siege && (zb.pathIndex >= zb.path.length || zb.siegeId !== null)) {
@@ -333,7 +343,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         target.needs.fear = 100; target.nextDecisionTick = t; target.lastScareTick = t;
         if (ctx.rng.chance(0.1 + T.aggression * 0.4)) {
           const where = nearestBuildingName(ctx, target.x, target.z);
-          infect(ctx, target, zb.pathogen, `Bitten by a zombie near ${where}`);
+          infect(ctx, target, zb.pathogen, `Bitten by a zombie near ${where}`, { zombie: zb });
         }
       }
     } else {
@@ -348,6 +358,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
             .sort((a, c) => (isTrained(c) ? 1 : 0) + c.traits.bravery - ((isTrained(a) ? 1 : 0) + a.traits.bravery) || a.id - c.id)[0];
           if (defender) {
             ctx.log('outbreak', `${name(defender)} holds the door at ${b.name} against a zombie`, [defender.id]);
+            defender.feats.held++;
             resolveFight(ctx, defender, zb);
             if (!ctx.state.zombies.includes(zb)) continue;
           }
@@ -355,7 +366,8 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
           ctx.log('outbreak', `Zombies broke into ${b.name}!`, b.occupants.slice(0, 3));
           const br = ctx.state.breaches[b.id];
           ctx.state.breaches[b.id] = { tick: ctx.state.tick, count: (br?.count ?? 0) + 1 };
-          if (victims.length) infect(ctx, ctx.rng.pick(victims), zb.pathogen, `Bitten when zombies broke into ${b.name}`);
+          ctx.state.story.totals.breakins++;
+          if (victims.length) infect(ctx, ctx.rng.pick(victims), zb.pathogen, `Bitten when zombies broke into ${b.name}`, { zombie: zb });
           panicBuilding(ctx, b, `Zombies broke into ${b.name}`);
           zb.siegeId = null;
         }
@@ -388,10 +400,11 @@ export function resolveFight(ctx: OutbreakCtx, r: Resident, zb: Zombie) {
     if (victim) { victim.condition = 'dead'; victim.x = victim.prevX = zb.x; victim.z = victim.prevZ = zb.z; victim.state = 'outside'; }
     r.memories.push({ tick: ctx.state.tick, text: `Stopped a zombie${victim ? ` that used to be ${victim.firstName}` : ''}`, importance: 1 });
     ctx.log('outbreak', `${name(r)} stopped a zombie${victim ? ` (formerly ${victim.firstName} ${victim.lastName})` : ''}`, [r.id]);
+    onStopped(ctx, r);
     r.fightTarget = null;
     r.nextDecisionTick = ctx.state.tick;
   } else if (ctx.rng.chance(0.12 + ctx.state.pathogens[zb.pathogen].traits.aggression * 0.2)) {
-    infect(ctx, r, zb.pathogen, 'Bitten while fighting a zombie');
+    infect(ctx, r, zb.pathogen, 'Bitten while fighting a zombie', { zombie: zb });
   }
 }
 
@@ -455,7 +468,7 @@ export function applyOutbreakCommand(ctx: OutbreakCtx, cmd: OutbreakCommand) {
       const p: Pathogen = {
         id: st.pathogens.length, name: cmd.name ?? (sameName ? `${pre.name} ${sameName + 1}` : pre.name), preset: cmd.preset, color,
         traits: clampTraits({ ...pre.traits, ...cmd.traits }), createdTick: st.tick,
-        stats: { infected: 0, deaths: 0, turned: 0, recovered: 0, mutations: 0 },
+        stats: { infected: 0, deaths: 0, turned: 0, recovered: 0, mutations: 0 }, patientZero: null,
       };
       st.pathogens.push(p);
       ctx.log('god', `A new disease appeared: ${p.name}`, []);

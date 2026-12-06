@@ -155,4 +155,27 @@ export class Sky {
     }
     this.clouds.instanceMatrix.needsUpdate = true;
   }
+
+  /**
+   * Weather on top of the time-of-day look. overcast 0..1 greys the sky and
+   * weakens the sun; fog 0..1 pulls the fog in; flash 0..1 is a lightning strike.
+   */
+  applyWeather(scene: THREE.Scene, overcast: number, fogAmt: number, flash: number) {
+    const grey = this.c.setHex(0x7d8794).multiplyScalar(1 - this.night * 0.85);
+    this.domeU.top.value.lerp(grey, overcast * 0.85);
+    this.domeU.hor.value.lerp(grey, overcast * 0.7);
+    if (flash > 0) { this.domeU.top.value.lerp(new THREE.Color(0xdfe6ff), flash * 0.7); this.domeU.hor.value.lerp(new THREE.Color(0xdfe6ff), flash * 0.5); }
+    this.sun.intensity *= 1 - overcast * 0.75;
+    this.hemi.intensity = this.hemi.intensity * (1 - overcast * 0.2) + flash * 3;
+    (this.stars.material as THREE.PointsMaterial).opacity *= 1 - overcast;
+    this.sunDisc.visible &&= overcast < 0.6;
+    this.moonDisc.visible &&= overcast < 0.6;
+    const cm = this.clouds.material as THREE.MeshStandardMaterial;
+    cm.color.multiplyScalar(1 - overcast * 0.45);
+    const fog = scene.fog as THREE.Fog;
+    fog.color.copy(this.domeU.hor.value).lerp(this.domeU.top.value, 0.25);
+    if (fogAmt > 0) fog.color.lerp(this.c.setHex(0xb9c2cc).multiplyScalar(1 - this.night * 0.8), fogAmt * 0.8);
+    fog.near = 120 + (8 - 120) * fogAmt;
+    fog.far = 420 + (60 - 420) * fogAmt;
+  }
 }
