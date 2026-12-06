@@ -1,19 +1,21 @@
 import { hourOfDay, inHours } from '../core/clock';
 import { TICKS_PER_HOUR, WALK_SPEED } from '../core/constants';
-import type { Rng } from '../core/rng';
 import { Tile } from '../core/types';
-import type { ActionId, Building, DecisionFactor, Resident, ScoredAction, SimState } from '../core/types';
+import type { ActionId, Building, DecisionFactor, Resident, ScoredAction } from '../core/types';
 import { findPath } from '../nav/astar';
-import type { NavGrid } from '../nav/navGrid';
+import type { OutbreakCtx } from '../outbreak/outbreak';
+import { resolveFight, steer } from '../outbreak/outbreak';
 
-export interface BrainCtx { state: SimState; nav: NavGrid; rng: Rng; log: (kind: string, text: string, actors: number[]) => void }
+export type BrainCtx = OutbreakCtx;
 
 const PER_HOUR = 1 / TICKS_PER_HOUR;
 const clamp = (v: number, a = 0, b = 100) => (v < a ? a : v > b ? b : v);
 
 const ACTION_LABEL: Record<ActionId, string> = {
   sleep: 'Sleep', work: 'Work shift', school: 'Go to school', eat: 'Eat a meal', leisure: 'Relax in the park', stayHome: 'Stay home', shop: 'Buy groceries',
+  flee: 'Run for safety', shelter: 'Shelter indoors', seekCare: 'Go to the hospital', fight: 'Fight the zombie',
 };
+const OUTDOOR_ACTIONS: ActionId[] = ['work', 'school', 'leisure', 'shop', 'eat'];
 export const describeAction = (a: ActionId) => ACTION_LABEL[a];
 
 function dist(r: Resident, b: Building) { return Math.hypot(b.door.x + 0.5 - r.x, b.door.z + 0.5 - r.z); }
@@ -113,7 +115,55 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     push('leisure', null, f);
   }
   // Stay home (baseline)
-  push('stayHome', home.id, [{ label: 'Comfort of home', value: 0.35 }]);
+  {
+    const f: DecisionFactor[] = [{ label: 'Comfort of home', value: 0.35 }];
+    if (r.condition === 'sick') f.push({ label: 'Feeling sick', value: 0.45 });
+    push('stayHome', home.id, f);
+  }
+
+  // ---- outbreak responses
+  const fear = r.needs.fear / 100;
+  const threat = ctx.threats.get(r.id);
+  for (const c of out) {
+    if (!OUTDOOR_ACTIONS.includes(c.action)) continue;
+    if (c.action === 'eat' && c.target === r.insideId) continue;
+    const extra: DecisionFactor[] = [];
+    if (fear > 0.15) extra.push({ label: 'Afraid to go out', value: -fear * 1.3 });
+    if (r.condition === 'sick') extra.push({ label: 'Feeling sick', value: -0.8 });
+    c.factors.push(...extra);
+    c.score += extra.reduce((s2, f2) => s2 + f2.value, 0);
+  }
+  if (r.condition === 'sick') {
+    const sleep = out.find((c) => c.action === 'sleep')!;
+    sleep.factors.push({ label: 'Feeling sick', value: 0.35 }); sleep.score += 0.35;
+    const hosp = nearestOpen(ctx, r, ['hospital'], h);
+    if (hosp) push('seekCare', hosp.id, [
+      { label: 'Feeling sick', value: 0.55 },
+      { label: 'Poor health', value: ((100 - r.needs.health) / 100) * 1.1 },
+      { label: 'Distance to hospital', value: -dist(r, hosp) / 120 },
+      ...(fear > 0.5 && r.insideId === null ? [] : fear > 0.5 ? [{ label: 'Too scared to go out', value: -fear * 0.8 }] : []),
+    ]);
+  }
+  if (fear > 0.15) {
+    const shelterAt = r.insideId !== null ? world.buildings[r.insideId] : home;
+    push('shelter', shelterAt.id, [{ label: 'Fear', value: fear * 1.6 }, ...(r.insideId !== null ? [{ label: 'Already indoors', value: 0.2 }] : [])]);
+  }
+  if (threat && r.state !== 'inside') {
+    const safe = safeBuilding(ctx, r, threat);
+    push('flee', safe?.id ?? null, [
+      { label: `Zombie ${threat.d.toFixed(1)} tiles away`, value: ((7 - threat.d) / 7) * 2.2 },
+      { label: 'Fear', value: fear * 0.6 },
+      { label: 'Bravery', value: -r.traits.bravery * 0.5 },
+    ]);
+    const trained = r.occupation === 'Police Officer' || r.occupation === 'Firefighter';
+    if (r.ageGroup === 'adult' && threat.d < 5 && (trained || r.traits.bravery > 0.55) && r.condition !== 'sick') {
+      push('fight', null, [
+        { label: 'Bravery', value: r.traits.bravery * 1.4 },
+        ...(trained ? [{ label: `Trained (${r.occupation})`, value: 0.8 }] : []),
+        { label: 'Fear', value: -fear * 1.1 },
+      ]);
+    }
+  }
 
   return out.sort((a, b) => b.score - a.score);
 }
@@ -166,11 +216,37 @@ function walkTo(ctx: BrainCtx, r: Resident, gx: number, gz: number): boolean {
   return true;
 }
 
+/** Nearest accessible building whose door leads away from the threat. */
+function safeBuilding(ctx: BrainCtx, r: Resident, threat: { x: number; z: number }): Building | null {
+  let best: Building | null = null, bs = Infinity;
+  for (const b of ctx.state.world.buildings) {
+    if (!b.accessible) continue;
+    const dx = b.door.x + 0.5, dz = b.door.z + 0.5;
+    const me = Math.hypot(dx - r.x, dz - r.z);
+    if (me > 30) continue;
+    const them = Math.hypot(dx - threat.x, dz - threat.z);
+    if (them < 2) continue;
+    const s = me - them * 0.8 - (b.id === r.homeId ? 4 : 0);
+    if (s < bs) { bs = s; best = b; }
+  }
+  return best;
+}
+
 function startAction(ctx: BrainCtx, r: Resident, choice: ScoredAction) {
   const prev = r.action;
   r.action = choice.action;
   r.targetTile = null;
+  r.running = choice.action === 'flee' || choice.action === 'fight';
+  r.fightTarget = null;
   const b = choice.target !== null ? ctx.state.world.buildings[choice.target] : null;
+  if (choice.action === 'fight') {
+    const th = ctx.threats.get(r.id);
+    if (th) { r.fightTarget = th.zombieId; r.state = 'outside'; r.path = []; r.targetBuilding = null; }
+    if (prev !== 'fight') ctx.log('outbreak', `${r.firstName} ${r.lastName} confronts a zombie`, [r.id]);
+    return;
+  }
+  if (choice.action === 'flee' && prev !== 'flee') ctx.log('panic', `${r.firstName} ${r.lastName} runs from a zombie${b ? ` toward ${b.name}` : ''}`, [r.id]);
+  if (choice.action === 'seekCare' && prev !== 'seekCare' && b) ctx.log('care', `${r.firstName} ${r.lastName} goes to ${b.name} for help`, [r.id]);
   if (choice.action === 'leisure') {
     const t = randomParkTile(ctx);
     if (!t) return;
@@ -195,13 +271,15 @@ function decide(ctx: BrainCtx, r: Resident) {
   const candidates = scoreActions(ctx, r);
   const best = candidates[0];
   r.lastDecision = { tick: ctx.state.tick, chosen: best.action, candidates };
-  const sameTarget = best.action === r.action && (best.action === 'leisure' || best.target === r.targetBuilding);
+  const sameTarget = best.action === r.action && (best.action === 'leisure' || best.target === r.targetBuilding) && best.action !== 'fight';
   if (!sameTarget) startAction(ctx, r, best);
-  r.nextDecisionTick = ctx.state.tick + 50 + ctx.rng.int(0, 30);
+  const urgent = r.needs.fear > 40 || ctx.threats.has(r.id);
+  r.nextDecisionTick = ctx.state.tick + (urgent ? 15 + ctx.rng.int(0, 10) : 50 + ctx.rng.int(0, 30));
 }
 
 function move(ctx: BrainCtx, r: Resident) {
-  let budget = WALK_SPEED * (r.ageGroup === 'elder' ? 0.75 : r.ageGroup === 'child' ? 0.95 : 1) * (r.needs.energy < 20 ? 0.8 : 1);
+  let budget = WALK_SPEED * (r.ageGroup === 'elder' ? 0.75 : r.ageGroup === 'child' ? 0.95 : 1) * (r.needs.energy < 20 ? 0.8 : 1)
+    * (r.running ? (r.ageGroup === 'elder' ? 1.3 : 1.75) : 1) * (r.condition === 'sick' ? 0.75 : 1);
   while (budget > 0 && r.pathIndex < r.path.length) {
     const wp = r.path[r.pathIndex];
     const last = r.pathIndex === r.path.length - 1;
@@ -214,6 +292,7 @@ function move(ctx: BrainCtx, r: Resident) {
   }
   if (r.pathIndex >= r.path.length) {
     r.path = []; r.pathIndex = 0;
+    r.running = false;
     if (r.targetBuilding !== null && r.action !== 'leisure') enterBuilding(ctx, r, ctx.state.world.buildings[r.targetBuilding]);
     else { r.state = 'outside'; r.activityUntil = ctx.state.tick + 40 + ctx.rng.int(0, 120); }
   }
@@ -224,6 +303,7 @@ function updateNeeds(ctx: BrainCtx, r: Resident) {
   const inside = r.state === 'inside' ? ctx.state.world.buildings[r.insideId!] : null;
   const asleep = r.action === 'sleep' && inside?.id === r.homeId;
   n.hunger = clamp(n.hunger + (asleep ? 2 : 5) * PER_HOUR);
+  if (r.condition !== 'sick') n.health = clamp(n.health + (asleep ? 6 : 3) * PER_HOUR);
   n.energy = clamp(n.energy + (asleep ? 13 : r.state === 'walking' ? -6 : -4) * PER_HOUR);
   const company = inside ? inside.occupants.length > 1 : r.action === 'leisure';
   n.social = clamp(n.social + (company && !asleep ? 8 : -3) * PER_HOUR);
@@ -235,11 +315,24 @@ function updateNeeds(ctx: BrainCtx, r: Resident) {
   }
 }
 
+function fightStep(ctx: BrainCtx, r: Resident) {
+  const zb = ctx.state.zombies.find((z) => z.id === r.fightTarget);
+  if (!zb) { r.fightTarget = null; r.running = false; r.nextDecisionTick = ctx.state.tick; return; }
+  const d = Math.hypot(zb.x - r.x, zb.z - r.z);
+  if (d > 7) { r.fightTarget = null; r.running = false; r.nextDecisionTick = ctx.state.tick; return; }
+  if (d > 0.7) steer(ctx.nav, r, zb.x, zb.z, WALK_SPEED * 1.5);
+  else if (ctx.state.tick % 10 === 0) resolveFight(ctx, r, zb);
+}
+
 /** One deterministic tick for one resident. */
 export function stepResident(ctx: BrainCtx, r: Resident) {
   r.prevX = r.x; r.prevZ = r.z;
+  if (r.condition === 'dead' || r.condition === 'zombie') return;
   updateNeeds(ctx, r);
+  const th = ctx.threats.get(r.id);
+  if (th && th.d < 5 && r.action !== 'flee' && r.action !== 'fight' && (r.lastDecision?.tick ?? -99) < ctx.state.tick - 10) r.nextDecisionTick = ctx.state.tick;
   if (ctx.state.tick >= r.nextDecisionTick) decide(ctx, r);
+  if (r.action === 'fight' && r.fightTarget !== null) { fightStep(ctx, r); return; }
   if (r.state === 'walking') move(ctx, r);
   else if (r.state === 'outside' && r.action === 'leisure' && ctx.state.tick >= r.activityUntil) {
     const t = randomParkTile(ctx);

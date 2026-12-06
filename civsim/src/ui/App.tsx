@@ -4,6 +4,7 @@ import { formatClock, hourOfDay } from '../sim/core/clock';
 import { useController } from './useController';
 import { ResidentInspector } from './ResidentInspector';
 import { BuildingInspector } from './BuildingInspector';
+import { OutbreakPanel } from './OutbreakPanel';
 
 const DEFAULT = { seed: 'harbor-1', population: 60, size: 96 };
 
@@ -20,6 +21,7 @@ export function App() {
   const host = useRef<HTMLDivElement>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
   const [showHelp, setShowHelp] = useState(true);
+  const [showLab, setShowLab] = useState(false);
 
   useEffect(() => {
     ctl.attach(host.current!);
@@ -27,7 +29,8 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
-      if (e.key === 'Escape') ctl.select(null);
+      if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
+      if (e.key.toLowerCase() === 'o') setShowLab((v) => !v);
       if (e.key.toLowerCase() === 'c') ctl.setFollow(!ctl.follow);
       const n = Number(e.key);
       if (n >= 1 && n <= SPEEDS.length) ctl.setSpeed(SPEEDS[n - 1]);
@@ -40,11 +43,15 @@ export function App() {
   const hour = hourOfDay(st.tick);
   const outside = st.residents.filter((r) => r.state !== 'inside').length;
   const sel = ctl.selection;
+  let sick = 0, dead = 0;
+  for (const r of st.residents) { if (r.condition === 'dead' || r.condition === 'zombie') { if (r.condition === 'dead') dead++; } else if (r.infection) sick++; }
+  const zombies = st.zombies.length;
+  const activeP = ctl.activePathogen !== null ? st.pathogens[ctl.activePathogen] : undefined;
 
   return (
     <div className="app">
       <div
-        className="viewport"
+        className={`viewport ${ctl.tool !== 'select' ? 'tool' : ''}`}
         ref={host}
         onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
         onPointerUp={(e) => {
@@ -78,10 +85,24 @@ export function App() {
           <span title="Residents">👥 {st.residents.length}</span>
           <span title="Outdoors">🚶 {outside}</span>
           <span title="Indoors">🏠 {st.residents.length - outside}</span>
+          {st.pathogens.length > 0 && <>
+            <span title="Infected" className="c-sick">🦠 {sick}</span>
+            <span title="Zombies" className="c-zombie">🧟 {zombies}</span>
+            <span title="Dead" className="c-dead">💀 {dead}</span>
+          </>}
         </div>
+        <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => setShowLab(!showLab)} title="Outbreak Lab (O)">☣ Outbreak</button>
       </header>
 
       <WorldPanel ctl={ctl} />
+
+      {showLab && <OutbreakPanel ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
+      {ctl.tool !== 'select' && (
+        <div className="panel tool-banner">
+          {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}` : `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`}
+          <button onClick={() => ctl.setTool('select')}>Done (Esc)</button>
+        </div>
+      )}
 
       {sel?.kind === 'resident' && <ResidentInspector ctl={ctl} id={sel.id} />}
       {sel?.kind === 'building' && <BuildingInspector ctl={ctl} id={sel.id} />}
@@ -99,7 +120,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab</div>
         </div>
       )}
     </div>
@@ -155,7 +176,7 @@ function EventLog({ ctl }: { ctl: SimController }) {
   return (
     <div className="panel log">
       {ev.map((e, i) => (
-        <div key={`${e.tick}-${i}`} className="log-row" onClick={() => e.actors[0] !== undefined && ctl.select({ kind: 'resident', id: e.actors[0] })}>
+        <div key={`${e.tick}-${i}`} className={`log-row k-${e.kind}`} onClick={() => e.actors[0] !== undefined && ctl.select({ kind: 'resident', id: e.actors[0] })}>
           <span className="log-time">{formatClock(e.tick).split('· ')[1]}</span> {e.text}
         </div>
       ))}

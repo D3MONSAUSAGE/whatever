@@ -4,24 +4,28 @@ import { generateWorld } from './world/generate';
 import { validateWorld, type ValidationReport } from './world/validate';
 import { NavGrid } from './nav/navGrid';
 import { createPopulation } from './agents/population';
-import { stepResident, type BrainCtx } from './agents/brain';
+import { stepResident } from './agents/brain';
+import {
+  Buckets, applyOutbreakCommand, perceive, sampleHistory, stepDisease, stepMutation, stepZombies,
+  type OutbreakCommand, type OutbreakCtx, type Threat,
+} from './outbreak/outbreak';
 
-export type Command =
-  | { type: 'noop' };
+export type Command = OutbreakCommand;
 
 const MAX_EVENTS = 400;
 
 /**
  * Owns the canonical SimState. Everything that changes simulation state goes
- * through tick() (and commands applied at tick boundaries). Contains no
- * rendering, DOM or wall-clock code.
+ * through tick() or dispatch() (god-mode commands, applied between ticks and
+ * recorded for replay). Contains no rendering, DOM or wall-clock code.
  */
 export class Simulation {
   state: SimState;
   nav: NavGrid;
   validation: ValidationReport;
   private rng: Rng;
-  private queue: Command[] = [];
+  private threats = new Map<number, Threat>();
+  private buckets = new Buckets();
 
   private constructor(state: SimState) {
     this.state = state;
@@ -35,21 +39,38 @@ export class Simulation {
     const rng = new Rng(rngState);
     const world = generateWorld(config.seed, config.size, rng);
     const residents = createPopulation(world, config.population, rng);
-    const state: SimState = { version: 1, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [] };
+    const state: SimState = {
+      version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
+      pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [],
+    };
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
     return sim;
   }
 
   static fromJSON(json: string): Simulation {
-    return new Simulation(JSON.parse(json) as SimState);
+    const s = JSON.parse(json) as SimState;
+    // Migrate v1 saves (pre-outbreak).
+    if ((s.version as number) < 2) {
+      Object.assign(s, { version: 2, pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [] });
+      for (const r of s.residents) Object.assign(r, { condition: 'healthy', infection: null, immune: [], running: false, fightTarget: null, lastScareTick: -99999 });
+    }
+    return new Simulation(s);
   }
 
   toJSON(): string {
     return JSON.stringify(this.state);
   }
 
-  enqueue(cmd: Command) { this.queue.push(cmd); }
+  private ctx(): OutbreakCtx {
+    return { state: this.state, nav: this.nav, rng: this.rng, log: (k, t, a) => this.log(k, t, a), threats: this.threats };
+  }
+
+  /** Apply a god-mode command now (always between ticks) and record it. */
+  dispatch(cmd: Command) {
+    this.state.commandLog.push({ tick: this.state.tick, cmd });
+    applyOutbreakCommand(this.ctx(), cmd);
+  }
 
   log(kind: string, text: string, actors: number[]) {
     const ev: SimEvent = { tick: this.state.tick, kind, text, actors };
@@ -58,17 +79,19 @@ export class Simulation {
   }
 
   tick() {
-    const cmds = this.queue; this.queue = [];
-    for (const c of cmds) this.apply(c);
-    const ctx: BrainCtx = { state: this.state, nav: this.nav, rng: this.rng, log: (k, t, a) => this.log(k, t, a) };
-    for (const r of this.state.residents) stepResident(ctx, r);
-    this.state.tick++;
-  }
-
-  private apply(cmd: Command) {
-    switch (cmd.type) {
-      case 'noop': break;
+    const ctx = this.ctx();
+    const { residents } = this.state;
+    this.buckets.build(residents);
+    perceive(ctx, this.buckets);
+    for (const r of residents) stepResident(ctx, r);
+    if (this.state.zombies.length) { this.buckets.build(residents); stepZombies(ctx, this.buckets); }
+    if (this.state.pathogens.length) {
+      this.buckets.build(residents);
+      stepDisease(ctx, this.buckets);
+      stepMutation(ctx);
     }
+    sampleHistory(this.state);
+    this.state.tick++;
   }
 
   /** Stable hash of the full state, for determinism tests. */

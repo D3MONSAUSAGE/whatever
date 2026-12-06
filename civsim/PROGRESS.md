@@ -47,3 +47,17 @@
 - `?capture` URL flag enables `preserveDrawingBuffer` for automated screenshots only.
 
 ## Next: Phase 2 — Daily life (see ROADMAP.md)
+
+## Outbreak Lab (god-mode outbreak sandbox) — complete
+
+Built on user request ahead of the Phase 2 roadmap order.
+
+- **Diseases** (`sim/outbreak/pathogens.ts`): presets Zombie Virus, Rage Virus, Swift Flu, Grey Plague, Custom Strain. Each has 12 editable traits: spread mode, infectiousness, incubation, illness length, severity, visibility, lethality, zombify, zombie speed/senses/aggression, and mutation rate. Several diseases can run at once.
+- **Simulation** (`sim/outbreak/outbreak.ts`): incubation → sickness → death, zombification or recovery (with immunity). Contact, airborne and bite transmission. Residents perceive threats, become afraid, flee, shelter, seek hospital care or fight back. Zombies chase, besiege and break into buildings. Diseases mutate. A cure reverts zombies.
+- **Commands**: all go through `Simulation.dispatch` and are recorded in `state.commandLog`. Available: addPathogen, updatePathogen, infect, spawnZombies, cure.
+- **UI** (`ui/OutbreakPanel.tsx`, toggled with ☣ or O):
+  - Quick scenarios, plus disease tabs with live stats.
+  - Release tools: random infection, click-a-person, click-to-drop zombies, a horde at the edge, and a cure.
+  - Trait sliders and a town-health chart.
+  - Topbar counts; the inspector shows health status; outbreak events are coloured in the log.
+- **Verified**: 15 tests pass, including outbreak determinism, save/load, and flu-vs-plague balance. A Playwright run showed no page errors, and the drop tool, sliders, cure and Esc all work.

@@ -65,6 +65,7 @@ export function createPopulation(world: World, count: number, rng: Rng): Residen
       state: 'inside', insideId: home.id, action: 'stayHome',
       targetBuilding: home.id, targetTile: null, path: [], pathIndex: 0,
       nextDecisionTick: rng.int(0, 90), activityUntil: 0, stride: 0, lastDecision: null,
+      condition: 'healthy', infection: null, immune: [], running: false, fightTarget: null, lastScareTick: -99999,
     };
     if (ageGroup !== 'child') r.inventory.push({ item: 'Cash', qty: rng.int(5, 120) });
     r.memories.push({ tick: 0, text: `Lives at ${home.name}`, importance: 0.3 });

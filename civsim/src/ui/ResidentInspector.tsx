@@ -2,6 +2,7 @@ import type { SimController } from '../app/SimController';
 import { describeAction } from '../sim/agents/brain';
 import { formatClock } from '../sim/core/clock';
 
+const CONDITION: Record<string, string> = { healthy: 'Healthy', incubating: 'Infected (no symptoms yet)', sick: 'Sick', recovered: 'Recovered', dead: 'Dead', zombie: 'Zombie' };
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 function Bar({ label, value, invert = false }: { label: string; value: number; invert?: boolean }) {
@@ -40,6 +41,13 @@ export function ResidentInspector({ ctl, id }: { ctl: SimController; id: number 
       <div className="row gap">
         <button className={ctl.follow ? 'primary' : ''} onClick={() => ctl.setFollow(!ctl.follow)}>{ctl.follow ? '◉ Following' : '◎ Follow'}</button>
         {r.shift && <span className="chip">Shift {r.shift[0]}:00–{r.shift[1]}:00</span>}
+      </div>
+
+      <h4>Health status</h4>
+      <div className="now">
+        <span className={`cond ${r.condition}`}>{CONDITION[r.condition]}</span>
+        {r.infection && st.pathogens[r.infection.pathogen] && <> — {st.pathogens[r.infection.pathogen].name}, {r.infection.stage} since {formatClock(r.infection.since).split('· ')[1]}</>}
+        {r.immune.length > 0 && <div className="muted small">Immune to: {r.immune.map((i) => st.pathogens[i]?.name).filter(Boolean).join(', ')}</div>}
       </div>
 
       <h4>Now</h4>

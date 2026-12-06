@@ -77,7 +77,7 @@ export interface World {
   town: { x0: number; z0: number; x1: number; z1: number };
 }
 
-export type ActionId = 'sleep' | 'work' | 'school' | 'eat' | 'leisure' | 'stayHome' | 'shop';
+export type ActionId = 'sleep' | 'work' | 'school' | 'eat' | 'leisure' | 'stayHome' | 'shop' | 'flee' | 'shelter' | 'seekCare' | 'fight';
 
 export interface DecisionFactor { label: string; value: number }
 export interface ScoredAction { action: ActionId; score: number; factors: DecisionFactor[]; target: number | null }
@@ -95,6 +95,58 @@ export interface Relationship { id: number; kind: 'spouse' | 'parent' | 'child' 
 export interface Memory { tick: number; text: string; importance: number }
 
 export type ActivityState = 'inside' | 'walking' | 'outside';
+
+// ------------------------------------------------------------------ outbreak (fictional)
+export type SpreadMode = 'contact' | 'airborne' | 'bite';
+export type PresetId = 'zombie' | 'rage' | 'flu' | 'plague' | 'custom';
+
+/** All numbers are game-design knobs, not real epidemiology. */
+export interface PathogenTraits {
+  spread: SpreadMode;
+  infectiousness: number;   // 0..1
+  incubationHours: number;  // 0.25..48
+  illnessHours: number;     // 0.25..96
+  severity: number;         // 0..1 health lost while sick
+  lethality: number;        // 0..1 chance the illness ends badly
+  visibility: number;       // 0..1 how obvious (and frightening) symptoms are
+  zombify: boolean;         // a bad ending turns the victim into a zombie
+  zombieSpeed: number;      // 0.3..1.6 × walking speed
+  zombieSense: number;      // tiles
+  aggression: number;       // 0..1 bite / break-in drive
+  mutation: number;         // 0..1 chance to mutate every 6 game hours
+}
+
+export interface Pathogen {
+  id: number;
+  name: string;
+  preset: PresetId;
+  color: number;
+  traits: PathogenTraits;
+  createdTick: number;
+  stats: { infected: number; deaths: number; turned: number; recovered: number; mutations: number };
+}
+
+export type Condition = 'healthy' | 'incubating' | 'sick' | 'recovered' | 'dead' | 'zombie';
+
+export interface Infection { pathogen: number; stage: 'incubating' | 'sick'; since: number; stageEnds: number }
+
+export interface Zombie {
+  id: number;
+  fromResident: number | null;
+  pathogen: number;
+  appearance: Appearance;
+  x: number; z: number; prevX: number; prevZ: number;
+  heading: number;
+  stride: number;
+  path: { x: number; z: number }[];
+  pathIndex: number;
+  targetId: number | null;
+  siegeId: number | null;
+  nextThink: number;
+  biteReadyTick: number;
+}
+
+export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
 
 export interface Resident {
   id: number;
@@ -129,6 +181,12 @@ export interface Resident {
   /** Distance walked (tiles) — drives walk-cycle animation deterministically. */
   stride: number;
   lastDecision: DecisionRecord | null;
+  condition: Condition;
+  infection: Infection | null;
+  immune: number[];
+  running: boolean;
+  fightTarget: number | null;
+  lastScareTick: number;
 }
 
 export interface SimEvent { tick: number; kind: string; text: string; actors: number[] }
@@ -136,11 +194,17 @@ export interface SimEvent { tick: number; kind: string; text: string; actors: nu
 export interface SimConfig { seed: string; population: number; size: number }
 
 export interface SimState {
-  version: 1;
+  version: 2;
   config: SimConfig;
   tick: number;
   rng: RngState;
   world: World;
   residents: Resident[];
   events: SimEvent[];
+  pathogens: Pathogen[];
+  zombies: Zombie[];
+  nextZombieId: number;
+  history: HistoryPoint[];
+  /** Every god-mode command with the tick it was applied at (for replays). */
+  commandLog: { tick: number; cmd: unknown }[];
 }

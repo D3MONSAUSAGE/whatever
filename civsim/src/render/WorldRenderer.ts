@@ -79,7 +79,7 @@ export class WorldRenderer {
     this.sky.update(hour, this.time, this.scene, this.renderer, this.camera.position.y);
     nightUniform.value = this.sky.night;
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.time;
-    this.residents.update(this.world, state.residents, alpha, this.time, selected);
+    this.residents.update(this.world, state.residents, state.zombies, state.pathogens, alpha, this.time, selected);
     this.windowTimer -= dt;
     if (this.windowTimer <= 0 && this.buildings) { updateWindowLights(this.buildings, state.world); this.windowTimer = 0.5; }
     const fp = follow && selected !== null ? this.residentPosition(selected, state) : null;
@@ -97,6 +97,8 @@ export class WorldRenderer {
     if (p) return p;
     const r = state.residents[id];
     if (!r) return null;
+    const zb = state.zombies.find((z) => z.fromResident === id);
+    if (zb) return new THREE.Vector3(zb.x - state.world.width / 2, 0.1, zb.z - state.world.height / 2);
     const b = r.insideId !== null ? state.world.buildings[r.insideId] : null;
     const x = b ? b.x + b.w / 2 : r.x, z = b ? b.z + b.d / 2 : r.z;
     return new THREE.Vector3(x - state.world.width / 2, 0.1, z - state.world.height / 2);
@@ -120,6 +122,18 @@ export class WorldRenderer {
       if (d < bd) { bd = d; best = id; }
     }
     return best;
+  }
+
+  /** Tile under the cursor (ground plane), or null. */
+  pickTile(clientX: number, clientY: number): { x: number; z: number } | null {
+    if (!this.world) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(this.ndc(clientX, clientY), this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05), hit)) return null;
+    const x = Math.floor(hit.x + this.world.width / 2), z = Math.floor(hit.z + this.world.height / 2);
+    if (x < 0 || z < 0 || x >= this.world.width || z >= this.world.height) return null;
+    return { x, z };
   }
 
   pickBuilding(clientX: number, clientY: number): number | null {

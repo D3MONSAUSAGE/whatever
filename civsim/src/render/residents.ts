@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { Resident, World } from '../sim/core/types';
+import type { Appearance, Pathogen, Resident, World, Zombie } from '../sim/core/types';
 import { VoxelBuilder } from './voxel';
 import { TILE_HEIGHT } from './palette';
 
-type Part = 'legL' | 'legR' | 'torso' | 'armL' | 'armR' | 'head' | 'hair' | 'hairBack';
-const PARTS: Part[] = ['legL', 'legR', 'torso', 'armL', 'armR', 'head', 'hair', 'hairBack'];
+type Part = 'legL' | 'legR' | 'torso' | 'armL' | 'armR' | 'head' | 'hair' | 'hairBack' | 'alert';
+const PARTS: Part[] = ['legL', 'legR', 'torso', 'armL', 'armR', 'head', 'hair', 'hairBack', 'alert'];
 
 function partGeometry(p: Part): THREE.BufferGeometry {
   const vb = new VoxelBuilder();
@@ -31,6 +31,10 @@ function partGeometry(p: Part): THREE.BufferGeometry {
       break;
     case 'hairBack':
       vb.box(-0.11, -1, -0.11, 0.11, 0, -0.06, 0xffffff, { ao: 0 });
+      break;
+    case 'alert':
+      vb.box(-0.035, 0.09, -0.035, 0.035, 0.27, 0.035, 0xffffff, { ao: 0 });
+      vb.box(-0.035, 0, -0.035, 0.035, 0.06, 0.035, 0xffffff, { ao: 0 });
       break;
   }
   return vb.build();
@@ -81,47 +85,103 @@ export class ResidentMeshes {
     this.capacity = cap;
   }
 
-  update(world: World, residents: Resident[], alpha: number, time: number, selected: number | null) {
-    this.ensure(residents.length);
-    this.positions.clear();
+  private n = 0;
+  private nAlert = 0;
+  private tint = new THREE.Color();
+  private tint2 = new THREE.Color();
+
+  private hex(base: number, mixWith: number | null, t: number, mul = 1): number {
+    this.tint.setHex(base);
+    if (mixWith !== null) this.tint.lerp(this.tint2.setHex(mixWith), t);
+    return this.tint.multiplyScalar(mul).getHex();
+  }
+
+  /** Draw one figure. pose: 'walk' | 'idle' | 'run' | 'zombie' | 'dead'. */
+  private figure(key: number, world: World, px: number, pz: number, heading: number, strideVal: number, a: Appearance,
+    pose: 'walk' | 'idle' | 'run' | 'zombie' | 'dead', time: number, seed: number, skinTint: number | null, alert: boolean) {
     const W = world.width, H = world.height;
-    let n = 0;
-    for (const r of residents) {
-      if (r.state === 'inside') continue;
-      const x = r.prevX + (r.x - r.prevX) * alpha, z = r.prevZ + (r.z - r.prevZ) * alpha;
-      const tx = Math.min(W - 1, Math.max(0, Math.floor(x))), tz = Math.min(H - 1, Math.max(0, Math.floor(z)));
-      const gy = TILE_HEIGHT[world.tiles[tz * W + tx]] ?? 0;
-      const walking = r.state === 'walking';
-      const stride = r.stride - Math.hypot(r.x - x, r.z - z);
-      const phase = stride * 5.2;
-      const swing = walking ? Math.sin(phase) * 0.75 : Math.sin(time * 1.6 + r.id) * 0.04;
-      const bob = walking ? Math.abs(Math.cos(phase)) * 0.03 : Math.sin(time * 2 + r.id) * 0.004;
-      const hs = r.appearance.height;
-      const wx = x - W / 2, wz = z - H / 2;
-      this.positions.set(r.id, new THREE.Vector3(wx, gy, wz));
-      this.q.setFromEuler(this.e.set(0, r.heading, 0));
+    const tx = Math.min(W - 1, Math.max(0, Math.floor(px))), tz = Math.min(H - 1, Math.max(0, Math.floor(pz)));
+    const gy = TILE_HEIGHT[world.tiles[tz * W + tx]] ?? 0;
+    const hs = a.height;
+    const wx = px - W / 2, wz = pz - H / 2;
+    this.positions.set(key, new THREE.Vector3(wx, gy, wz));
+    const n = this.n;
+    let swing = 0, bob = 0, armL = 0, armR = 0, sway = 0;
+    if (pose === 'walk' || pose === 'run') {
+      const ph = strideVal * (pose === 'run' ? 4.2 : 5.2);
+      swing = Math.sin(ph) * (pose === 'run' ? 1.0 : 0.75);
+      bob = Math.abs(Math.cos(ph)) * (pose === 'run' ? 0.05 : 0.03);
+      armL = -swing * (pose === 'run' ? 1.1 : 0.85); armR = -armL;
+    } else if (pose === 'zombie') {
+      const ph = strideVal * 3.6;
+      swing = Math.sin(ph) * 0.35;
+      bob = Math.abs(Math.cos(ph)) * 0.02;
+      armL = -1.35 + Math.sin(time * 2.1 + seed) * 0.12; armR = -1.35 + Math.sin(time * 2.4 + seed * 1.7) * 0.12;
+      sway = Math.sin(time * 1.3 + seed) * 0.12;
+    } else if (pose === 'idle') {
+      swing = Math.sin(time * 1.6 + seed) * 0.04; armL = -swing; armR = swing;
+      bob = Math.sin(time * 2 + seed) * 0.004;
+    }
+    if (pose === 'dead') {
+      this.q.setFromEuler(this.e.set(-Math.PI / 2, heading, 0, 'YXZ'));
+      this.base.compose(this.v.set(wx, gy + 0.075 * hs, wz), this.q, this.s.set(hs, hs, hs));
+    } else {
+      this.q.setFromEuler(this.e.set(pose === 'zombie' ? 0.12 : pose === 'run' ? 0.18 : 0, heading, sway, 'YXZ'));
       this.base.compose(this.v.set(wx, gy + bob + 0.24 * hs, wz), this.q, this.s.set(hs, hs, hs));
-      const put = (p: Part, lx: number, ly: number, lz: number, rx: number, color: number, sy = 1) => {
-        this.q.setFromEuler(this.e.set(rx, 0, 0));
-        this.local.compose(this.v.set(lx, ly, lz), this.q, this.s.set(1, sy, 1));
-        this.m.multiplyMatrices(this.base, this.local);
-        this.meshes[p].setMatrixAt(n, this.m);
-        this.meshes[p].setColorAt(n, this.c.setHex(color));
-      };
-      const a = r.appearance;
-      put('legL', -0.05, 0, 0, swing, a.pants);
-      put('legR', 0.05, 0, 0, -swing, a.pants);
-      put('torso', 0, 0, 0, 0, a.shirt);
-      put('armL', -0.155, 0.23, 0, -swing * 0.85, a.shirt);
-      put('armR', 0.155, 0.23, 0, swing * 0.85, a.shirt);
-      put('head', 0, 0.24, 0, 0, a.skin);
-      put('hair', 0, 0.24, 0, 0, a.hair);
-      put('hairBack', 0, 0.48, 0, 0, a.hair, a.hairStyle === 1 ? 0.22 : a.hairStyle === 3 ? 0.14 : 0.06);
-      n++;
+    }
+    const put = (p: Part, idx: number, lx: number, ly: number, lz: number, rx: number, color: number, sy = 1) => {
+      this.q.setFromEuler(this.e.set(rx, 0, 0));
+      this.local.compose(this.v.set(lx, ly, lz), this.q, this.s.set(1, sy, 1));
+      this.m.multiplyMatrices(this.base, this.local);
+      this.meshes[p].setMatrixAt(idx, this.m);
+      this.meshes[p].setColorAt(idx, this.c.setHex(color));
+    };
+    const zombie = pose === 'zombie', dead = pose === 'dead';
+    const grey = dead ? 0x8a8a8a : null;
+    const cloth = (c: number) => (zombie ? this.hex(c, 0x5b5f4a, 0.45, 0.7) : dead ? this.hex(c, grey, 0.55, 0.75) : c);
+    const skin = zombie ? this.hex(a.skin, skinTint ?? 0x7fae5a, 0.7) : dead ? this.hex(a.skin, 0xb8b8b8, 0.6) : skinTint !== null ? this.hex(a.skin, skinTint, 0.45) : a.skin;
+    put('legL', n, -0.05, 0, 0, swing, cloth(a.pants));
+    put('legR', n, 0.05, 0, 0, -swing, cloth(a.pants));
+    put('torso', n, 0, 0, 0, 0, cloth(a.shirt));
+    put('armL', n, -0.155, 0.23, 0, armL, cloth(a.shirt));
+    put('armR', n, 0.155, 0.23, 0, armR, cloth(a.shirt));
+    put('head', n, 0, 0.24, 0, zombie ? 0.25 : 0, skin);
+    put('hair', n, 0, 0.24, 0, zombie ? 0.25 : 0, cloth(a.hair));
+    put('hairBack', n, 0, 0.48, 0, 0, cloth(a.hair), a.hairStyle === 1 ? 0.22 : a.hairStyle === 3 ? 0.14 : 0.06);
+    this.n++;
+    if (alert) {
+      const k = this.nAlert++;
+      this.local.compose(this.v.set(0, 0.62 + Math.abs(Math.sin(time * 6 + seed)) * 0.05, 0), this.q.identity(), this.s.set(1, 1, 1));
+      this.m.multiplyMatrices(this.base, this.local);
+      this.meshes.alert.setMatrixAt(k, this.m);
+      this.meshes.alert.setColorAt(k, this.c.setHex(0xff3b3b));
+    }
+  }
+
+  update(world: World, residents: Resident[], zombies: Zombie[], pathogens: Pathogen[], alpha: number, time: number, selected: number | null) {
+    this.ensure(residents.length + zombies.length);
+    this.positions.clear();
+    this.n = 0; this.nAlert = 0;
+    for (const r of residents) {
+      if (r.state === 'inside' || r.condition === 'zombie') continue;
+      const x = r.prevX + (r.x - r.prevX) * alpha, z = r.prevZ + (r.z - r.prevZ) * alpha;
+      const stride = r.stride - Math.hypot(r.x - x, r.z - z);
+      const moving = Math.hypot(r.x - r.prevX, r.z - r.prevZ) > 1e-4;
+      const pose = r.condition === 'dead' ? 'dead' : !moving ? 'idle' : r.running ? 'run' : 'walk';
+      const sick = r.condition === 'sick' && r.infection ? pathogens[r.infection.pathogen] : null;
+      const tint = sick ? this.hex(0xffffff, sick.color, 0.3 + sick.traits.visibility * 0.6) : null;
+      this.figure(r.id, world, x, z, r.heading, stride, r.appearance, pose, time, r.id, tint, pose !== 'dead' && r.needs.fear > 55);
+    }
+    for (const zb of zombies) {
+      const x = zb.prevX + (zb.x - zb.prevX) * alpha, z = zb.prevZ + (zb.z - zb.prevZ) * alpha;
+      const stride = zb.stride - Math.hypot(zb.x - x, zb.z - z);
+      const p = pathogens[zb.pathogen];
+      const tint = p ? this.hex(0x7fae5a, p.color, 0.35) : null;
+      this.figure(zb.fromResident ?? -(zb.id + 1), world, x, z, zb.heading, stride, zb.appearance, 'zombie', time, zb.id, tint, false);
     }
     for (const p of PARTS) {
       const mesh = this.meshes[p];
-      mesh.count = n;
+      mesh.count = p === 'alert' ? this.nAlert : this.n;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }

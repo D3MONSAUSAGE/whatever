@@ -1,10 +1,11 @@
-import { Simulation } from '../sim/engine';
+import { Simulation, type Command } from '../sim/engine';
 import type { SimConfig } from '../sim/core/types';
 import { TICKS_PER_SECOND, TICKS_PER_HOUR } from '../sim/core/constants';
 import { hourOfDay } from '../sim/core/clock';
 import { WorldRenderer } from '../render/WorldRenderer';
 
 export type Selection = { kind: 'resident' | 'building'; id: number } | null;
+export type Tool = 'select' | 'infect' | 'zombie';
 
 export const SPEEDS = [1, 2, 4, 8, 16, 32] as const;
 const MAX_TICKS_PER_FRAME = 60;
@@ -34,6 +35,9 @@ export class SimController {
   paused = false;
   selection: Selection = null;
   follow = false;
+  tool: Tool = 'select';
+  /** Pathogen the god-mode tools use. */
+  activePathogen: number | null = null;
   perf = { tickMs: 0, fps: 0, drawCalls: 0, triangles: 0 };
   private acc = 0;
   private last = 0;
@@ -84,7 +88,7 @@ export class SimController {
 
   newWorld(config: SimConfig) {
     this.sim = Simulation.create(config);
-    this.selection = null; this.follow = false; this.acc = 0;
+    this.selection = null; this.follow = false; this.acc = 0; this.tool = 'select'; this.activePathogen = null;
     this.renderer?.setWorld(this.sim.state.world);
     this.notify();
   }
@@ -94,11 +98,26 @@ export class SimController {
   select(sel: Selection, follow = false) { this.selection = sel; this.follow = follow && sel?.kind === 'resident'; this.notify(); }
   setFollow(f: boolean) { this.follow = f && this.selection?.kind === 'resident'; this.notify(); }
 
-  /** Handle a click on the canvas: residents take priority over buildings. */
+  /** Send a god-mode command to the simulation (applied between ticks, logged). */
+  dispatch(cmd: Command) { this.sim.dispatch(cmd); this.notify(); }
+  setTool(t: Tool) { this.tool = t; this.notify(); }
+  setActivePathogen(id: number | null) { this.activePathogen = id; this.notify(); }
+
+  /** Handle a click on the canvas: tools first, then residents over buildings. */
   click(clientX: number, clientY: number, dbl = false) {
     if (!this.renderer) return;
+    const pid = this.activePathogen;
+    if (this.tool === 'zombie' && pid !== null) {
+      const t = this.renderer.pickTile(clientX, clientY);
+      if (t) this.dispatch({ type: 'spawnZombies', pathogen: pid, count: 1, x: t.x, z: t.z });
+      return;
+    }
     const r = this.renderer.pickResident(clientX, clientY);
-    if (r !== null) { this.select({ kind: 'resident', id: r }, dbl || this.follow); return; }
+    if (this.tool === 'infect' && pid !== null) {
+      if (r !== null && r >= 0) this.dispatch({ type: 'infect', pathogen: pid, ids: [r] });
+      return;
+    }
+    if (r !== null && r >= 0) { this.select({ kind: 'resident', id: r }, dbl || this.follow); return; }
     const b = this.renderer.pickBuilding(clientX, clientY);
     if (b !== null) { this.select({ kind: 'building', id: b }); return; }
     this.select(null);
