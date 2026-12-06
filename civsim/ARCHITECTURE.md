@@ -88,3 +88,7 @@ Windows are lit from real occupancy every 0.5 s; everything else static is built
 * Residents do not collide with each other (they use small lane offsets).
 * Sim runs on the main thread.
 * No post-processing (bloom was unreliable in the verification environment).
+
+## Audio
+
+`src/audio/AudioEngine.ts` is a read-only consumer of `SimState` and `state.events`, driven each frame by `SimController.frame()` with the camera as the listener. All sounds are synthesised with Web Audio (oscillators, a shared noise buffer, filters, envelopes and stereo panners), and there are no assets.

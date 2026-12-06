@@ -31,12 +31,16 @@ export function App() {
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
       if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
       if (e.key.toLowerCase() === 'o') setShowLab((v) => !v);
+      if (e.key.toLowerCase() === 'm') { ctl.audio.setMuted(!ctl.audio.muted); ctl.notify(); }
       if (e.key.toLowerCase() === 'c') ctl.setFollow(!ctl.follow);
       const n = Number(e.key);
       if (n >= 1 && n <= SPEEDS.length) ctl.setSpeed(SPEEDS[n - 1]);
     };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); ctl.detach(); };
+    const unlock = () => { ctl.audio.start(); ctl.notify(); };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); ctl.detach(); };
   }, [ctl]);
 
   const st = ctl.sim.state;
@@ -91,6 +95,7 @@ export function App() {
             <span title="Dead" className="c-dead">💀 {dead}</span>
           </>}
         </div>
+        <SoundControl ctl={ctl} />
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => setShowLab(!showLab)} title="Outbreak Lab (O)">☣ Outbreak</button>
       </header>
 
@@ -120,7 +125,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute</div>
         </div>
       )}
     </div>
@@ -180,6 +185,18 @@ function EventLog({ ctl }: { ctl: SimController }) {
           <span className="log-time">{formatClock(e.tick).split('· ')[1]}</span> {e.text}
         </div>
       ))}
+    </div>
+  );
+}
+
+function SoundControl({ ctl }: { ctl: SimController }) {
+  const a = ctl.audio;
+  const icon = !a.started ? '🔈' : a.muted || a.volume === 0 ? '🔇' : a.volume < 0.4 ? '🔉' : '🔊';
+  return (
+    <div className="sound" title={a.started ? 'Sound (M to mute)' : 'Click anywhere to enable sound'}>
+      <button onClick={() => { a.start(); if (a.started && a.ctx?.state === 'running') a.setMuted(!a.muted); ctl.notify(); }}>{icon}</button>
+      <input type="range" min={0} max={1} step={0.05} value={a.muted ? 0 : a.volume}
+        onChange={(e) => { a.setVolume(Number(e.target.value)); a.setMuted(false); ctl.notify(); }} />
     </div>
   );
 }

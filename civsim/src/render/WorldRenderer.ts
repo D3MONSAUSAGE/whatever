@@ -17,6 +17,8 @@ export class WorldRenderer {
   camera: THREE.PerspectiveCamera;
   rig!: CameraRig;
   private sky!: Sky;
+  /** 0 by day, 1 at night (for audio). */
+  get night() { return this.sky?.night ?? 0; }
   private staticGroup = new THREE.Group();
   private buildings: BuildingMeshes | null = null;
   private residents = new ResidentMeshes();

@@ -61,3 +61,22 @@ Built on user request ahead of the Phase 2 roadmap order.
   - Trait sliders and a town-health chart.
   - Topbar counts; the inspector shows health status; outbreak events are coloured in the log.
 - **Verified**: 15 tests pass, including outbreak determinism, save/load, and flu-vs-plague balance. A Playwright run showed no page errors, and the drop tool, sliders, cure and Esc all work.
+
+## Sound — complete
+
+`src/audio/AudioEngine.ts` builds a procedural Web Audio soundscape with no audio files. It only reads sim state and events, so determinism is unaffected.
+
+- **Ambience:** wind, a town hum that scales with how many people are outdoors, birds by day, crickets and owls at night, and a clock-tower bell on the hour (at 4× speed and below).
+- **World:** zombie groans (rage zombies sound faster and higher), coughing from sick residents, and a tension drone that swells as zombies near the camera. A heartbeat plays while following a frightened resident.
+- **Events:** screams on panic and bites, banging and splintering on break-ins, thuds when a door is held, fight hits, an ambulance siren on hospital trips, a toll on deaths, a chime on recovery, an eerie warble on mutation, an ominous sting when a disease is released, and a cure chime.
+- **Mixing:** sounds are panned and attenuated by position relative to the camera; zooming in brings you closer. Each sound type is rate-limited at high speed, with a 28-voice cap and a compressor on the master. Audio suspends while the tab is hidden.
+- **Controls:** speaker button and volume slider in the top bar, and M to mute. Settings persist in localStorage. Audio starts on the first click or key press, as browsers require.
+- **Verified:** headless measurement of the master output:
+
+  | Scene | RMS level | Peak |
+  |---|---|---|
+  | Calm morning | ≈ 0.011 | |
+  | Zombies near camera | ≈ 0.065 | ≤ 0.28 (no clipping) |
+  | Muted | 0 | 0 |
+
+  No console errors.

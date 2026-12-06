@@ -3,6 +3,7 @@ import type { SimConfig } from '../sim/core/types';
 import { TICKS_PER_SECOND, TICKS_PER_HOUR } from '../sim/core/constants';
 import { hourOfDay } from '../sim/core/clock';
 import { WorldRenderer } from '../render/WorldRenderer';
+import { AudioEngine } from '../audio/AudioEngine';
 
 export type Selection = { kind: 'resident' | 'building'; id: number } | null;
 export type Tool = 'select' | 'infect' | 'zombie';
@@ -38,6 +39,7 @@ export class SimController {
   tool: Tool = 'select';
   /** Pathogen the god-mode tools use. */
   activePathogen: number | null = null;
+  audio = new AudioEngine();
   perf = { tickMs: 0, fps: 0, drawCalls: 0, triangles: 0 };
   private acc = 0;
   private last = 0;
@@ -81,6 +83,16 @@ export class SimController {
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
     const sel = this.selection?.kind === 'resident' ? this.selection.id : null;
     this.renderer?.render(st, alpha, dt, hour, sel, this.follow);
+    const rd = this.renderer;
+    if (rd && this.audio.started) {
+      const fr = sel !== null && this.follow ? st.residents[sel] : undefined;
+      this.audio.update({
+        state: st, dt, hour, night: rd.night, paused: this.paused, speed: this.speed,
+        listener: { camera: rd.camera, target: rd.rig.controls.target },
+        position: (id) => rd.residentPosition(id, st),
+        followFear: fr && fr.condition !== 'dead' && fr.condition !== 'zombie' ? fr.needs.fear : null,
+      });
+    }
     if (this.renderer) Object.assign(this.perf, { fps: this.renderer.stats.fps, drawCalls: this.renderer.stats.drawCalls, triangles: this.renderer.stats.triangles });
     this.notifyTimer -= dt;
     if (this.notifyTimer <= 0) { this.notifyTimer = 0.2; this.notify(); }
@@ -99,7 +111,7 @@ export class SimController {
   setFollow(f: boolean) { this.follow = f && this.selection?.kind === 'resident'; this.notify(); }
 
   /** Send a god-mode command to the simulation (applied between ticks, logged). */
-  dispatch(cmd: Command) { this.sim.dispatch(cmd); this.notify(); }
+  dispatch(cmd: Command) { this.sim.dispatch(cmd); this.audio.click(); this.notify(); }
   setTool(t: Tool) { this.tool = t; this.notify(); }
   setActivePathogen(id: number | null) { this.activePathogen = id; this.notify(); }
 
