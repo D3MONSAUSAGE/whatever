@@ -353,6 +353,8 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
           }
           const victims = b.occupants.map((id) => residents[id]).filter((o) => susceptible(o, zb.pathogen));
           ctx.log('outbreak', `Zombies broke into ${b.name}!`, b.occupants.slice(0, 3));
+          const br = ctx.state.breaches[b.id];
+          ctx.state.breaches[b.id] = { tick: ctx.state.tick, count: (br?.count ?? 0) + 1 };
           if (victims.length) infect(ctx, ctx.rng.pick(victims), zb.pathogen, `Bitten when zombies broke into ${b.name}`);
           panicBuilding(ctx, b, `Zombies broke into ${b.name}`);
           zb.siegeId = null;

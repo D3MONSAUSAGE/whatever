@@ -100,3 +100,20 @@ Built on user request ahead of the Phase 2 roadmap order.
 - **Verified**:
   - 17 tests pass, including a compressed round-trip that resumes bit-identically and rejection of junk files.
   - Playwright run (no page errors): outbreak → save to slot → rewind (0 zombies, 0 diseases) → undo (5 zombies back) → restart → load slot → quick save → export → restart → import → junk file shows an error toast → reload → Continue restores the session.
+
+## Infection view + bigger towns — complete
+
+- **Infection view** (👁 button or V):
+  - Everyone is recoloured by health: healthy green, infected red, zombies purple, recovered blue, dead grey. The rest of the town is dimmed.
+  - An unlit beacon floats over each head; it scales with camera distance so it stays visible when zoomed out.
+  - A legend strip shows live counts.
+- **Building labels** (`render/labels.ts`): an HTML overlay projected from 3D, refreshed at 4 Hz and drawn beneath the UI panels. Each label shows:
+  - who's inside, by status;
+  - zombies besieging the door;
+  - break-ins in the last 24 game hours, flashing for the first hour.
+- **Break-in tracking**: new `SimState.breaches` (building id → last tick and count). It is recorded on every successful break-in, and older saves load with `{}`.
+- **Town size**: the 🏙 Town menu (T; formerly 💾 Game) opens with "Build a new town" expanded.
+  - Presets: Small 80²/40, Medium 96²/80, Large 128²/180, Huge 160²/350.
+  - Residents slider 10–400; map size 80–160.
+  - Verified 144² and 160² × 400 residents generate valid towns across 5 seeds each, at ≤0.5 ms/tick mid-outbreak.
+- **Verified**: 18 tests pass. Playwright screenshots of close and far infection views and of a Huge town, with no page errors.

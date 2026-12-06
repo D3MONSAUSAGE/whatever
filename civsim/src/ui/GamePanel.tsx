@@ -46,7 +46,10 @@ export function GamePanel({ ctl, onClose }: { ctl: SimController; onClose: () =>
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="panel modal">
         <button className="close" onClick={onClose}>×</button>
-        <div className="name">💾 Game</div>
+        <div className="name">🏙 Town &amp; saves</div>
+
+        <h4>Build a new town</h4>
+        <WorldControls key={ctl.generation} ctl={ctl} onDone={onClose} />
 
         <h4>Start over</h4>
         <div className="reset-grid">
@@ -64,7 +67,6 @@ export function GamePanel({ ctl, onClose }: { ctl: SimController; onClose: () =>
           </button>
         </div>
         <div className="muted small">You can always undo a reset or load from the message that pops up.</div>
-        <WorldControls key={ctl.generation} ctl={ctl} onDone={onClose} />
 
         <h4>Saves</h4>
         {SLOTS.map((s) => row(s.slot, s.name))}
@@ -79,7 +81,7 @@ export function GamePanel({ ctl, onClose }: { ctl: SimController; onClose: () =>
             onChange={(e) => { const f = e.target.files?.[0]; if (f) { void ctl.importFile(f); onClose(); } e.target.value = ''; }} />
         </div>
         {!storageIsPersistent() && <div className="warn small">This page can't use browser storage, so saves only last until you close it. Use Export to keep them.</div>}
-        <div className="muted small keys">Ctrl/⌘+S quick save · G opens this menu</div>
+        <div className="muted small keys">Ctrl/⌘+S quick save · T opens this menu</div>
       </div>
     </div>
   );

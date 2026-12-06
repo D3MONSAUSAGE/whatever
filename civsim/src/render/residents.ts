@@ -40,6 +40,23 @@ function partGeometry(p: Part): THREE.BufferGeometry {
   return vb.build();
 }
 
+/** Colours used by the infection view (also used by the UI legend). */
+export const STATUS_COLORS = {
+  healthy: 0x35d96b,
+  infected: 0xff2e2e,
+  zombie: 0xb33cff,
+  recovered: 0x3fa9ff,
+  dead: 0x7a7a7a,
+} as const;
+
+export function statusOf(r: Resident): keyof typeof STATUS_COLORS {
+  if (r.condition === 'dead') return 'dead';
+  if (r.condition === 'zombie') return 'zombie';
+  if (r.infection) return 'infected';
+  if (r.condition === 'recovered') return 'recovered';
+  return 'healthy';
+}
+
 /** All residents rendered with one InstancedMesh per body part. */
 export class ResidentMeshes {
   group = new THREE.Group();
@@ -57,6 +74,10 @@ export class ResidentMeshes {
   positions = new Map<number, THREE.Vector3>();
   ring: THREE.Mesh;
   marker: THREE.Mesh;
+  /** Status beacons floating above heads in the infection view. */
+  private beacons: THREE.InstancedMesh | null = null;
+  private nBeacon = 0;
+  private beaconScale = 1;
 
   constructor() {
     const ringGeo = new THREE.RingGeometry(0.22, 0.3, 24).rotateX(-Math.PI / 2);
@@ -82,6 +103,14 @@ export class ResidentMeshes {
       this.meshes[p] = mesh;
       this.group.add(mesh);
     }
+    if (this.beacons) { this.group.remove(this.beacons); }
+    const bm = new THREE.MeshBasicMaterial({ toneMapped: false });
+    this.beacons = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.1).scale(1, 1.5, 1), bm, cap);
+    this.beacons.frustumCulled = false;
+    this.beacons.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.beacons.setColorAt(0, this.c.setHex(0xffffff));
+    this.beacons.count = 0;
+    this.group.add(this.beacons);
     this.capacity = cap;
   }
 
@@ -98,7 +127,7 @@ export class ResidentMeshes {
 
   /** Draw one figure. pose: 'walk' | 'idle' | 'run' | 'zombie' | 'dead'. */
   private figure(key: number, world: World, px: number, pz: number, heading: number, strideVal: number, a: Appearance,
-    pose: 'walk' | 'idle' | 'run' | 'zombie' | 'dead', time: number, seed: number, skinTint: number | null, alert: boolean) {
+    pose: 'walk' | 'idle' | 'run' | 'zombie' | 'dead', time: number, seed: number, skinTint: number | null, alert: boolean, status: number | null = null) {
     const W = world.width, H = world.height;
     const tx = Math.min(W - 1, Math.max(0, Math.floor(px))), tz = Math.min(H - 1, Math.max(0, Math.floor(pz)));
     const gy = TILE_HEIGHT[world.tiles[tz * W + tx]] ?? 0;
@@ -138,8 +167,8 @@ export class ResidentMeshes {
     };
     const zombie = pose === 'zombie', dead = pose === 'dead';
     const grey = dead ? 0x8a8a8a : null;
-    const cloth = (c: number) => (zombie ? this.hex(c, 0x5b5f4a, 0.45, 0.7) : dead ? this.hex(c, grey, 0.55, 0.75) : c);
-    const skin = zombie ? this.hex(a.skin, skinTint ?? 0x7fae5a, 0.7) : dead ? this.hex(a.skin, 0xb8b8b8, 0.6) : skinTint !== null ? this.hex(a.skin, skinTint, 0.45) : a.skin;
+    const cloth = (c: number) => (status !== null ? this.hex(c, status, 0.85) : zombie ? this.hex(c, 0x5b5f4a, 0.45, 0.7) : dead ? this.hex(c, grey, 0.55, 0.75) : c);
+    const skin = status !== null ? this.hex(a.skin, status, 0.5) : zombie ? this.hex(a.skin, skinTint ?? 0x7fae5a, 0.7) : dead ? this.hex(a.skin, 0xb8b8b8, 0.6) : skinTint !== null ? this.hex(a.skin, skinTint, 0.45) : a.skin;
     put('legL', n, -0.05, 0, 0, swing, cloth(a.pants));
     put('legR', n, 0.05, 0, 0, -swing, cloth(a.pants));
     put('torso', n, 0, 0, 0, 0, cloth(a.shirt));
@@ -149,6 +178,14 @@ export class ResidentMeshes {
     put('hair', n, 0, 0.24, 0, zombie ? 0.25 : 0, cloth(a.hair));
     put('hairBack', n, 0, 0.48, 0, 0, cloth(a.hair), a.hairStyle === 1 ? 0.22 : a.hairStyle === 3 ? 0.14 : 0.06);
     this.n++;
+    if (status !== null && this.beacons) {
+      const k = this.nBeacon++;
+      const sc = this.beaconScale;
+      this.q.setFromEuler(this.e.set(0, time * 1.5 + seed, 0));
+      this.m.compose(this.v.set(wx, gy + (dead ? 0.35 : 0.95 * hs) + 0.15 * sc + Math.sin(time * 2.5 + seed) * 0.04, wz), this.q, this.s.set(sc, sc, sc));
+      this.beacons.setMatrixAt(k, this.m);
+      this.beacons.setColorAt(k, this.c.setHex(status));
+    }
     if (alert) {
       const k = this.nAlert++;
       this.local.compose(this.v.set(0, 0.62 + Math.abs(Math.sin(time * 6 + seed)) * 0.05, 0), this.q.identity(), this.s.set(1, 1, 1));
@@ -158,10 +195,16 @@ export class ResidentMeshes {
     }
   }
 
-  update(world: World, residents: Resident[], zombies: Zombie[], pathogens: Pathogen[], alpha: number, time: number, selected: number | null) {
+  /**
+   * @param view infection view: colour everyone by status and float beacons
+   *   (scaled with camera distance so they stay visible when zoomed out).
+   */
+  update(world: World, residents: Resident[], zombies: Zombie[], pathogens: Pathogen[], alpha: number, time: number, selected: number | null,
+    view: { on: boolean; camDist: number } = { on: false, camDist: 0 }) {
     this.ensure(residents.length + zombies.length);
     this.positions.clear();
-    this.n = 0; this.nAlert = 0;
+    this.n = 0; this.nAlert = 0; this.nBeacon = 0;
+    this.beaconScale = THREE.MathUtils.clamp(view.camDist / 24, 0.9, 4.5);
     for (const r of residents) {
       if (r.state === 'inside' || r.condition === 'zombie') continue;
       const x = r.prevX + (r.x - r.prevX) * alpha, z = r.prevZ + (r.z - r.prevZ) * alpha;
@@ -170,20 +213,27 @@ export class ResidentMeshes {
       const pose = r.condition === 'dead' ? 'dead' : !moving ? 'idle' : r.running ? 'run' : 'walk';
       const sick = r.condition === 'sick' && r.infection ? pathogens[r.infection.pathogen] : null;
       const tint = sick ? this.hex(0xffffff, sick.color, 0.3 + sick.traits.visibility * 0.6) : null;
-      this.figure(r.id, world, x, z, r.heading, stride, r.appearance, pose, time, r.id, tint, pose !== 'dead' && r.needs.fear > 55);
+      this.figure(r.id, world, x, z, r.heading, stride, r.appearance, pose, time, r.id, tint, pose !== 'dead' && r.needs.fear > 55,
+        view.on ? STATUS_COLORS[statusOf(r)] : null);
     }
     for (const zb of zombies) {
       const x = zb.prevX + (zb.x - zb.prevX) * alpha, z = zb.prevZ + (zb.z - zb.prevZ) * alpha;
       const stride = zb.stride - Math.hypot(zb.x - x, zb.z - z);
       const p = pathogens[zb.pathogen];
       const tint = p ? this.hex(0x7fae5a, p.color, 0.35) : null;
-      this.figure(zb.fromResident ?? -(zb.id + 1), world, x, z, zb.heading, stride, zb.appearance, 'zombie', time, zb.id, tint, false);
+      this.figure(zb.fromResident ?? -(zb.id + 1), world, x, z, zb.heading, stride, zb.appearance, 'zombie', time, zb.id, tint, false,
+        view.on ? STATUS_COLORS.zombie : null);
     }
     for (const p of PARTS) {
       const mesh = this.meshes[p];
       mesh.count = p === 'alert' ? this.nAlert : this.n;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    if (this.beacons) {
+      this.beacons.count = this.nBeacon;
+      this.beacons.instanceMatrix.needsUpdate = true;
+      if (this.beacons.instanceColor) this.beacons.instanceColor.needsUpdate = true;
     }
     const sp = selected !== null ? this.positions.get(selected) : undefined;
     this.ring.visible = this.marker.visible = !!sp;

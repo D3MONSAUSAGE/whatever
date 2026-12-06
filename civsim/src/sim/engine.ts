@@ -41,7 +41,7 @@ export class Simulation {
     const residents = createPopulation(world, config.population, rng);
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
-      pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [],
+      pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
     };
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
@@ -56,6 +56,7 @@ export class Simulation {
       Object.assign(s, { version: 2, pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [] });
       for (const r of s.residents) Object.assign(r, { condition: 'healthy', infection: null, immune: [], running: false, fightTarget: null, lastScareTick: -99999 });
     }
+    s.breaches ??= {};
     return new Simulation(s);
   }
 

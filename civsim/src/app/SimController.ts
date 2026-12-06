@@ -42,6 +42,8 @@ export class SimController {
   selection: Selection = null;
   follow = false;
   tool: Tool = 'select';
+  /** Infection view: colour people by health, label buildings with who's inside. */
+  infectionView = false;
   /** Pathogen the god-mode tools use. */
   activePathogen: number | null = null;
   audio = new AudioEngine();
@@ -98,7 +100,7 @@ export class SimController {
     const st = this.sim.state;
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
     const sel = this.selection?.kind === 'resident' ? this.selection.id : null;
-    this.renderer?.render(st, alpha, dt, hour, sel, this.follow);
+    this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView);
     const rd = this.renderer;
     if (rd && this.audio.started) {
       const fr = sel !== null && this.follow ? st.residents[sel] : undefined;
@@ -230,6 +232,7 @@ export class SimController {
   dispatch(cmd: Command) {
     if (this.sim.state.pathogens.length === 0) this.checkpoint = { json: this.sim.toJSON(), clock: formatClock(this.sim.state.tick) };
     this.sim.dispatch(cmd); this.audio.click(); this.notify(); }
+  setInfectionView(on: boolean) { this.infectionView = on; this.notify(); }
   setTool(t: Tool) { this.tool = t; this.notify(); }
   setActivePathogen(id: number | null) { this.activePathogen = id; this.notify(); }
 

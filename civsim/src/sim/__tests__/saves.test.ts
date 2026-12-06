@@ -22,6 +22,14 @@ describe('save slots', () => {
     expect(await readSave('t1')).toBeNull();
   });
 
+  it('loads older saves that predate break-in tracking', () => {
+    const a = Simulation.create({ seed: 'old', population: 20, size: 80 });
+    const st = JSON.parse(a.toJSON()); delete st.breaches;
+    const b = Simulation.fromJSON(JSON.stringify(st));
+    expect(b.state.breaches).toEqual({});
+    for (let i = 0; i < 50; i++) b.tick();
+  });
+
   it('rejects files that are not saves', () => {
     expect(() => Simulation.fromJSON('{"hello":1}')).toThrow(/not a CivSim save/);
     expect(() => Simulation.fromJSON('not json')).toThrow();

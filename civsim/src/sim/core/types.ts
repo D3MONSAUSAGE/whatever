@@ -207,4 +207,6 @@ export interface SimState {
   history: HistoryPoint[];
   /** Every god-mode command with the tick it was applied at (for replays). */
   commandLog: { tick: number; cmd: unknown }[];
+  /** Buildings zombies have broken into: building id → last break-in tick and how many times. */
+  breaches: Record<number, { tick: number; count: number }>;
 }

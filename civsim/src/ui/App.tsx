@@ -6,6 +6,7 @@ import { ResidentInspector } from './ResidentInspector';
 import { BuildingInspector } from './BuildingInspector';
 import { OutbreakPanel } from './OutbreakPanel';
 import { GamePanel, ToastView } from './GamePanel';
+import { STATUS_COLORS, statusOf } from '../render/residents';
 
 const DEFAULT = { seed: 'harbor-1', population: 60, size: 96 };
 
@@ -36,7 +37,8 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void ctl.saveSlot('quick', 'Quick save'); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key.toLowerCase() === 'g') setShowGame((v) => !v);
+      if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'g') setShowGame((v) => !v);
+      if (e.key.toLowerCase() === 'v') ctl.setInfectionView(!ctl.infectionView);
       if (e.key === 'Escape') setShowGame(false);
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
       if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
@@ -106,7 +108,8 @@ export function App() {
           </>}
         </div>
         <SoundControl ctl={ctl} />
-        <button className={showGame ? 'active' : ''} onClick={() => setShowGame(!showGame)} title="Reset, save & load (G)">💾 Game</button>
+        <button className={showGame ? 'active' : ''} onClick={() => setShowGame(!showGame)} title="New town, reset, save & load (T)">🏙 Town</button>
+        <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁 Infection view</button>
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => setShowLab(!showLab)} title="Outbreak Lab (O)">☣ Outbreak</button>
       </header>
 
@@ -124,6 +127,7 @@ export function App() {
 
       <EventLog ctl={ctl} />
       <ToastView ctl={ctl} />
+      {ctl.infectionView && <ViewLegend ctl={ctl} />}
       {showGame && <GamePanel ctl={ctl} onClose={() => setShowGame(false)} />}
 
       <div className="panel perf">
@@ -137,7 +141,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · G save/reset</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · T town &amp; saves · V infection view</div>
         </div>
       )}
     </div>
@@ -165,6 +169,26 @@ function SoundControl({ ctl }: { ctl: SimController }) {
       <button onClick={() => { a.start(); if (a.started && a.ctx?.state === 'running') a.setMuted(!a.muted); ctl.notify(); }}>{icon}</button>
       <input type="range" min={0} max={1} step={0.05} value={a.muted ? 0 : a.volume}
         onChange={(e) => { a.setVolume(Number(e.target.value)); a.setMuted(false); ctl.notify(); }} />
+    </div>
+  );
+}
+
+function ViewLegend({ ctl }: { ctl: SimController }) {
+  const st = ctl.sim.state;
+  const n = { healthy: 0, infected: 0, zombie: 0, recovered: 0, dead: 0 };
+  for (const r of st.residents) n[statusOf(r)]++;
+  n.zombie = st.zombies.length;
+  const breached = Object.keys(st.breaches ?? {}).length;
+  const rows: [keyof typeof n, string][] = [['healthy', 'Healthy'], ['infected', 'Infected'], ['zombie', 'Zombies'], ['recovered', 'Recovered'], ['dead', 'Dead']];
+  const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+  return (
+    <div className="panel legend-panel">
+      <div className="lp-title">👁</div>
+      {rows.map(([k, label]) => (
+        <div key={k} className="lp-row"><i style={{ background: css(STATUS_COLORS[k]) }} />{label}<b>{n[k]}</b></div>
+      ))}
+      <div className="lp-note" title="Labels above buildings show who's inside, zombies at the door and break-ins">🏠 labels: inside · 🧟 at door · <span className="lp-br">💥 {breached} break-in{breached === 1 ? '' : 's'}</span></div>
+      <button className="close" title="Close (V)" onClick={() => ctl.setInfectionView(false)}>×</button>
     </div>
   );
 }

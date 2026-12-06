@@ -7,6 +7,7 @@ import { makeGlowMesh, makeHalos, nightUniform } from './glow';
 import { ResidentMeshes } from './residents';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
+import { BuildingLabels } from './labels';
 
 /**
  * Three.js view of a SimState. Reads state only; never mutates it.
@@ -26,6 +27,7 @@ export class WorldRenderer {
   private world: World | null = null;
   private windowTimer = 0;
   private time = 0;
+  private labels: BuildingLabels;
   stats = { fps: 0, drawCalls: 0, triangles: 0 };
   private fpsAcc = 0; private fpsFrames = 0;
 
@@ -37,6 +39,7 @@ export class WorldRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
+    this.labels = new BuildingLabels(container);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.3, 1500);
     this.scene.fog = new THREE.Fog(0xcde6ff, 120, 420);
     this.scene.add(this.staticGroup, this.residents.group);
@@ -54,6 +57,7 @@ export class WorldRenderer {
   /** Build all static geometry for a world. */
   setWorld(world: World) {
     this.world = world;
+    this.labels.reset();
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -75,18 +79,22 @@ export class WorldRenderer {
     else this.rig.reset(world.width);
   }
 
-  render(state: SimState, alpha: number, dt: number, hour: number, selected: number | null, follow: boolean) {
+  render(state: SimState, alpha: number, dt: number, hour: number, selected: number | null, follow: boolean, infectionView = false) {
     if (!this.world) return;
     this.time += dt;
     this.sky.update(hour, this.time, this.scene, this.renderer, this.camera.position.y);
     nightUniform.value = this.sky.night;
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.time;
-    this.residents.update(this.world, state.residents, state.zombies, state.pathogens, alpha, this.time, selected);
+    if (infectionView) this.renderer.toneMappingExposure *= 0.72; // dim the town so status colours pop
+    const camDist = this.rig ? this.camera.position.distanceTo(this.rig.controls.target) : 60;
+    this.residents.update(this.world, state.residents, state.zombies, state.pathogens, alpha, this.time, selected, { on: infectionView, camDist });
     this.windowTimer -= dt;
     if (this.windowTimer <= 0 && this.buildings) { updateWindowLights(this.buildings, state.world); this.windowTimer = 0.5; }
     const fp = follow && selected !== null ? this.residentPosition(selected, state) : null;
     this.rig.update(dt, fp);
     this.renderer.render(this.scene, this.camera);
+    this.labels.setVisible(infectionView);
+    this.labels.update(state, this.camera, this.container.clientWidth, this.container.clientHeight, dt);
     const info = this.renderer.info.render;
     this.stats.drawCalls = info.calls; this.stats.triangles = info.triangles;
     this.fpsAcc += dt; this.fpsFrames++;
@@ -157,6 +165,7 @@ export class WorldRenderer {
   }
 
   dispose() {
+    this.labels.dispose();
     window.removeEventListener('resize', this.resize);
     this.rig?.dispose();
     this.renderer.dispose();
