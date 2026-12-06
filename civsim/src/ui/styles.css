@@ -198,3 +198,17 @@ button:disabled { opacity: 0.4; cursor: default; }
 @media (max-width: 1500px) { .topbar .lbl { display: none; } .sound input { width: 50px; } }
 @media (max-width: 1180px) { .counts span:nth-child(2), .counts span:nth-child(3) { display: none; } .speeds button { min-width: 30px; padding: 4px 5px; } }
 .app.directing .log, .app.directing .perf, .app.directing .inspector, .app.directing .help, .app.directing .legend-panel { display: none; }
+
+/* ---- building story */
+.story { display: flex; flex-direction: column; gap: 5px; margin-bottom: 4px; }
+.story-line { margin: 0; padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,0.04); border-left: 3px solid rgba(255,255,255,0.15); line-height: 1.35; font-size: 12.5px; }
+.story-line.clickable { cursor: pointer; }
+.story-line.clickable:hover { background: rgba(255,255,255,0.09); }
+.story-line.warn { border-left-color: #f4c84a; }
+.story-line.danger { border-left-color: #ef5b5b; background: rgba(239,91,91,0.1); }
+.story-line.sad { border-left-color: #8fa3c8; font-style: italic; }
+.chip.mood.calm { color: #7fe39a; } .chip.mood.warn { color: #f4c84a; } .chip.mood.danger { color: #ff7b7b; border-color: #ff7b7b; } .chip.mood.sad { color: #a9b8d8; }
+.timeline li { margin-bottom: 3px; font-size: 12px; }
+.link-btn { background: none; border: none; color: #8fb8ff; padding: 6px 0; cursor: pointer; font-size: 12px; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+.zombie-insp .name { color: #a8d878; }

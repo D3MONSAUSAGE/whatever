@@ -4,6 +4,7 @@ import { formatClock, hourOfDay } from '../sim/core/clock';
 import { useController } from './useController';
 import { ResidentInspector } from './ResidentInspector';
 import { BuildingInspector } from './BuildingInspector';
+import { ZombieInspector } from './ZombieInspector';
 import { OutbreakPanel } from './OutbreakPanel';
 import { GamePanel, ToastView } from './GamePanel';
 import { StoriesPanel } from './StoriesPanel';
@@ -133,6 +134,7 @@ export function App() {
 
       {sel?.kind === 'resident' && <ResidentInspector ctl={ctl} id={sel.id} />}
       {sel?.kind === 'building' && <BuildingInspector ctl={ctl} id={sel.id} />}
+      {sel?.kind === 'zombie' && <ZombieInspector ctl={ctl} zombie={ctl.sim.state.zombies.find((z) => z.id === sel.id) ?? null} />}
 
       <EventLog ctl={ctl} />
       <ToastView ctl={ctl} />

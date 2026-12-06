@@ -119,6 +119,10 @@ export class WorldRenderer {
   residentPosition(id: number, state: SimState): THREE.Vector3 | null {
     const p = this.residents.positions.get(id);
     if (p) return p;
+    if (id < 0) {
+      const zs = state.zombies.find((z) => z.id === -id - 1);
+      return zs ? new THREE.Vector3(zs.x - state.world.width / 2, 0.1, zs.z - state.world.height / 2) : null;
+    }
     const r = state.residents[id];
     if (!r) return null;
     const zb = state.zombies.find((z) => z.fromResident === id);

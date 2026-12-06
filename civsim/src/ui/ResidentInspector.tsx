@@ -1,6 +1,7 @@
 import type { SimController } from '../app/SimController';
 import { describeAction } from '../sim/agents/brain';
 import { formatClock } from '../sim/core/clock';
+import { ZombieInspector } from './ZombieInspector';
 
 const CONDITION: Record<string, string> = { healthy: 'Healthy', incubating: 'Infected (no symptoms yet)', sick: 'Sick', recovered: 'Recovered', dead: 'Dead', zombie: 'Zombie' };
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -21,6 +22,7 @@ export function ResidentInspector({ ctl, id }: { ctl: SimController; id: number 
   const st = ctl.sim.state;
   const r = st.residents[id];
   if (!r) return null;
+  if (r.condition === 'zombie') return <ZombieInspector ctl={ctl} zombie={st.zombies.find((z) => z.fromResident === r.id) ?? null} />;
   const b = st.world.buildings;
   const where = r.state === 'inside' && r.insideId !== null ? `Inside ${b[r.insideId].name}` : r.state === 'walking' ? (r.targetBuilding !== null ? `Walking to ${b[r.targetBuilding].name}` : 'Walking to the park') : 'Outdoors';
   const d = r.lastDecision;
@@ -39,7 +41,7 @@ export function ResidentInspector({ ctl, id }: { ctl: SimController; id: number 
         </div>
       </div>
       <div className="row gap">
-        <button className={ctl.follow ? 'primary' : ''} onClick={() => ctl.setFollow(!ctl.follow)}>{ctl.follow ? '◉ Following' : '◎ Follow'}</button>
+        {r.condition !== 'dead' && <button className={ctl.follow ? 'primary' : ''} onClick={() => ctl.setFollow(!ctl.follow)}>{ctl.follow ? '◉ Following' : '◎ Follow'}</button>}
         {r.shift && <span className="chip">Shift {r.shift[0]}:00–{r.shift[1]}:00</span>}
       </div>
 

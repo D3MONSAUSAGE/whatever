@@ -30,7 +30,8 @@ const alive = (r: Resident) => r.condition !== 'dead' && r.condition !== 'zombie
 
 /** Events worth keeping in the Stories feed. */
 export function isHighlight(kind: string, text: string): boolean {
-  if (kind === 'story' || kind === 'fire' || kind === 'god' || kind === 'world' || kind === 'mutation') return true;
+  if (kind === 'story' || kind === 'fire' || kind === 'god' || kind === 'world' || kind === 'mutation' || kind === 'family') return true;
+  if (kind === 'barricade') return /is boarded up/.test(text);
   if (kind !== 'outbreak') return false;
   return /broke into|stopped a zombie|turned into a zombie|holds the door|died of/.test(text);
 }
@@ -91,7 +92,7 @@ export function stepStories(ctx: OutbreakCtx) {
   }
   for (const z of st.zombies) {
     const was = z.fromResident !== null ? st.residents[z.fromResident] : null;
-    for (const n of MILESTONES.bites) if (z.bites >= n) tell(ctx, `bites:${z.fromResident ?? `z${z.id}`}:${n}`, `${was ? `The zombie that was once ${fullName(was)}` : 'A zombie from out of town'} has bitten ${n} people`, 3 + n * 0.4, was ? [was.id] : [], z.x, z.z);
+    for (const n of MILESTONES.bites) if (z.bites >= n) tell(ctx, `bites:${z.fromResident ?? `z${z.id}`}:${n}`, `${was ? `The zombie that was once ${fullName(was)}` : `Zombie #${z.id + 1}, from out of town,`} has bitten ${n} people`, 3 + n * 0.4, was ? [was.id] : [], z.x, z.z);
   }
 
   // Streets and families down to their last survivors.

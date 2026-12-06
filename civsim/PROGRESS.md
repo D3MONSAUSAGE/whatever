@@ -170,3 +170,14 @@ Built on user request ahead of the Phase 2 roadmap order.
 - Playwright: fire in the rain, storm and blackout night, Stories, Heroes, the newspaper, jump-to and the Director all work with no page errors.
 - Audio measurements: storm RMS 0.056 vs a clear day at 0.030; peaks ≤ 0.2.
 - The top bar fits on one line from 1280 px up.
+
+## Zombie follow, building stories, smarter residents
+- **Zombies are selectable and followable**: out-of-town zombies (new `zombie` selection kind) and residents who turned (same figure, keyed by resident id). Zombie inspector shows who they were, what they're doing (hunting / clawing at a door), bites, family left behind, last memories. Toasts when the person you're watching gets infected, shows symptoms, turns, dies or goes inside. Director can now film zombies hunting. "Most dangerous zombies" rows follow the zombie.
+- **What's going on inside** (`sim/events/houseStory.ts`): a live, RNG-free narrative for any building built from sim state: scene (time, weather, power), danger (fire, zombies at the door, break-ins, boards), what each person is doing, couples talking/arguing, grief, empty fridge, where the rest of the family is, and a per-building "Recently here" log (`state.buildingLog`). Mood chip.
+- **Smarter residents** (`sim/agents/brain.ts`, `knowledge.ts`):
+  - Board up the building they're hiding in (`barricade` 0–100, planks need supplies, furniture caps at 45%); boards cut break-in odds by up to 85%; zombies claw them down; a break-in knocks 50 off. Planks drawn on the door.
+  - Parents fetch children from school/elsewhere and bring them home together.
+  - Someone bursting in terrified warns everyone inside; panic spreads on the street to people near someone fleeing.
+  - Town remembers where zombies were seen (3 game hours) and avoids going there.
+  - Supply runs: braver people go for food when the pantry runs out mid-outbreak.
+- Tests: `smart.test.ts` (4 tests). 27 passing.

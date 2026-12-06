@@ -9,6 +9,7 @@ const SMOKE_PER_FIRE = 22;
 const MAX_FIRES = 24;
 const MAX_DECALS = 260;
 const MAX_ALARMS = 40;
+const MAX_PLANKS = 600;
 const DECAL_LIFE = TICKS_PER_DAY * 2;
 
 interface Decal { x: number; z: number; y: number; s: number; rot: number; tick: number }
@@ -35,6 +36,7 @@ export class EffectsFx {
   private decals: THREE.InstancedMesh;
   private alarms: THREE.InstancedMesh;
   private beacons: THREE.InstancedMesh;
+  private planks: THREE.InstancedMesh;
   private decalList: Decal[] = [];
   private lastEvent: SimEvent | null = null;
   private seenState: SimState | null = null;
@@ -54,7 +56,9 @@ export class EffectsFx {
     this.alarms = instanced(new THREE.RingGeometry(0.55, 0.85, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...add, side: THREE.DoubleSide }), MAX_ALARMS);
     this.beacons = instanced(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshBasicMaterial({ ...add }), MAX_ALARMS);
     this.flames.renderOrder = 4; this.alarms.renderOrder = 4; this.beacons.renderOrder = 4;
-    this.group.add(this.decals, this.smoke, this.flames, this.alarms, this.beacons);
+    this.planks = instanced(new THREE.BoxGeometry(0.78, 0.09, 0.05), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), MAX_PLANKS);
+    this.planks.castShadow = true;
+    this.group.add(this.decals, this.smoke, this.flames, this.alarms, this.beacons, this.planks);
   }
 
   reset() { this.decalList = []; this.lastEvent = null; this.seenState = null; }
@@ -65,6 +69,7 @@ export class EffectsFx {
     this.drawFires(state, time, W, H);
     this.drawDecals(state, W, H);
     this.drawAlarms(state, time, W, H);
+    this.drawPlanks(state, W, H);
   }
 
   private groundY(state: SimState, x: number, z: number) {
@@ -169,6 +174,29 @@ export class EffectsFx {
     }
     this.flush(this.alarms, k);
     this.flush(this.beacons, k);
+  }
+
+  /** Planks nailed across the front door of boarded-up buildings (more planks = better boarded). */
+  private drawPlanks(state: SimState, W: number, H: number) {
+    let k = 0;
+    const ANG = [0.5, -0.5, 0, 0.15];
+    const HGT = [0.32, 0.32, 0.5, 0.14];
+    for (const b of state.world.buildings) {
+      const lvl = b.barricade ?? 0;
+      if (lvl < 15) continue;
+      const n = lvl >= 85 ? 4 : lvl >= 60 ? 3 : lvl >= 35 ? 2 : 1;
+      const ns = b.facing === 'n' || b.facing === 's';
+      const wallX = b.facing === 'w' ? b.x - 0.04 : b.facing === 'e' ? b.x + b.w + 0.04 : b.door.x + 0.5;
+      const wallZ = b.facing === 'n' ? b.z - 0.04 : b.facing === 's' ? b.z + b.d + 0.04 : b.door.z + 0.5;
+      const y0 = this.groundY(state, b.door.x + 0.5, b.door.z + 0.5);
+      for (let i = 0; i < n && k < MAX_PLANKS; i++, k++) {
+        this.q.setFromEuler(this.e.set(0, ns ? 0 : Math.PI / 2, ANG[i], 'YXZ'));
+        this.m.compose(this.v.set(wallX - W / 2, y0 + 0.1 + HGT[i], wallZ - H / 2), this.q, this.s.set(1, 1, 1));
+        this.planks.setMatrixAt(k, this.m);
+        this.planks.setColorAt(k, this.c.setHex(i % 2 ? 0x8a6239 : 0x9c7246));
+      }
+    }
+    this.flush(this.planks, k);
   }
 
   private flush(m: THREE.InstancedMesh, n: number) {

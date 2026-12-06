@@ -12,7 +12,18 @@ import { deleteSave, downloadFile, listSaves, readFile, readSave, writeSave, typ
 export interface Toast { id: number; text: string; kind: 'info' | 'error'; action?: { label: string; run: () => void } }
 const AUTOSAVE_SECONDS = 60;
 
-export type Selection = { kind: 'resident' | 'building'; id: number } | null;
+export type Selection = { kind: 'resident' | 'building' | 'zombie'; id: number } | null;
+
+/**
+ * Render key for something that walks: residents (and the zombies they turned
+ * into) use their resident id; zombies from out of town use -(zombie id + 1).
+ */
+export function selectionKey(sel: Selection, st: import('../sim/core/types').SimState): number | null {
+  if (!sel || sel.kind === 'building') return null;
+  if (sel.kind === 'resident') return sel.id;
+  const zb = st.zombies.find((z) => z.id === sel.id);
+  return zb && zb.fromResident !== null ? zb.fromResident : -(sel.id + 1);
+}
 export type Tool = 'select' | 'infect' | 'zombie' | 'fire';
 
 export const SPEEDS = [1, 2, 4, 8, 16, 32] as const;
@@ -110,13 +121,14 @@ export class SimController {
     const alpha = this.paused ? 1 : Math.min(1, this.acc);
     const st = this.sim.state;
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
-    const sel = this.selection?.kind === 'resident' ? this.selection.id : null;
+    this.watchSelection();
+    const sel = selectionKey(this.selection, st);
     if (this.director && this.renderer) this.directorStep(dt);
     this.watchPapers();
     this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView, this.director ? this.directorFollow : null, this.paused);
     const rd = this.renderer;
     if (rd && this.audio.started) {
-      const fr = sel !== null && this.follow ? st.residents[sel] : undefined;
+      const fr = sel !== null && sel >= 0 && this.follow ? st.residents[sel] : undefined;
       this.audio.update({
         state: st, dt, hour, night: rd.night, paused: this.paused, speed: this.speed,
         listener: { camera: rd.camera, target: rd.rig.controls.target },
@@ -241,8 +253,55 @@ export class SimController {
 
   setSpeed(s: number) { this.speed = s; this.paused = false; this.notify(); }
   togglePause() { this.paused = !this.paused; this.notify(); }
-  select(sel: Selection, follow = false) { this.selection = sel; this.follow = follow && sel?.kind === 'resident'; this.notify(); }
-  setFollow(f: boolean) { this.follow = f && this.selection?.kind === 'resident'; this.notify(); }
+  select(sel: Selection, follow = false) {
+    // A turned resident and their zombie are the same figure: select by resident so the story carries on.
+    if (sel?.kind === 'zombie') {
+      const zid = sel.id;
+      const zb = this.sim.state.zombies.find((z) => z.id === zid);
+      if (zb && zb.fromResident !== null) sel = { kind: 'resident', id: zb.fromResident };
+    }
+    this.selection = sel;
+    this.follow = follow && !!sel && sel.kind !== 'building';
+    this.watched = sel && sel.kind === 'resident' ? { id: sel.id, condition: this.sim.state.residents[sel.id]?.condition, inside: this.sim.state.residents[sel.id]?.insideId ?? null } : null;
+    this.notify();
+  }
+  setFollow(f: boolean) { this.follow = f && !!this.selection && this.selection.kind !== 'building'; this.notify(); }
+
+  /** Last known state of the selected resident, to announce changes (turned, died, went inside). */
+  private watched: { id: number; condition: string | undefined; inside: number | null } | null = null;
+
+  /** Keep the selection valid and tell the player when the person they're watching changes. */
+  private watchSelection() {
+    const sel = this.selection;
+    if (!sel) return;
+    const st = this.sim.state;
+    if (sel.kind === 'zombie') {
+      if (!st.zombies.some((z) => z.id === sel.id)) {
+        this.selection = null; this.follow = false;
+        this.showToast('🛡 The zombie you were watching has been stopped');
+        this.notify();
+      }
+      return;
+    }
+    if (sel.kind !== 'resident' || !this.watched || this.watched.id !== sel.id) return;
+    const r = st.residents[sel.id];
+    if (!r) return;
+    const w = this.watched;
+    if (w.condition !== r.condition) {
+      const name = `${r.firstName} ${r.lastName}`;
+      if (r.condition === 'zombie') this.showToast(`🧟 ${name} has turned into a zombie!${this.follow ? ' Still following.' : ''}`);
+      else if (r.condition === 'dead') { this.showToast(`🕯 ${name} has died`); this.follow = false; }
+      else if (r.condition === 'sick') this.showToast(`🤒 ${name} is showing symptoms`);
+      else if (r.condition === 'incubating') this.showToast(`🦠 ${name} has been infected (they don't know it yet)`);
+      w.condition = r.condition;
+      this.notify();
+    }
+    const inside = r.state === 'inside' ? r.insideId : null;
+    if (w.inside !== inside) {
+      if (inside !== null && this.follow) this.showToast(`🏠 ${r.firstName} went inside ${st.world.buildings[inside].name}. The camera waits at the door.`);
+      w.inside = inside;
+    }
+  }
 
   /** Send a god-mode command to the simulation (applied between ticks, logged). */
   dispatch(cmd: Command) {
@@ -261,6 +320,14 @@ export class SimController {
       const r = this.sim.state.residents[followId];
       if (r) this.select({ kind: 'resident', id: followId }, r.condition !== 'dead');
     }
+  }
+
+  /** Select a zombie and keep the camera on it. */
+  followZombie(id: number) {
+    const zb = this.sim.state.zombies.find((z) => z.id === id);
+    if (!zb) return;
+    this.jumpTo(zb.x, zb.z);
+    this.select({ kind: 'zombie', id }, true);
   }
 
   setDirector(on: boolean) {
@@ -282,8 +349,9 @@ export class SimController {
     this.directorTimer -= dt;
     const st = this.sim.state;
     if (this.directorFollow !== null) {
-      const r = st.residents[this.directorFollow];
-      if (!r || r.condition === 'dead' || r.state === 'inside') this.directorFollow = null;
+      const k = this.directorFollow;
+      const ok = k < 0 ? st.zombies.some((z) => z.id === -k - 1) : (() => { const r = st.residents[k]; return !!r && r.condition !== 'dead' && (r.condition === 'zombie' || r.state !== 'inside'); })();
+      if (!ok) this.directorFollow = null;
     }
     if (this.directorTimer > 0 || rd.rig.flying) return;
     const W = st.world.width, H = st.world.height;
@@ -306,7 +374,10 @@ export class SimController {
         shot = { x: b.x + b.w / 2, z: b.z + b.d / 2, text: `Fire at ${b.name}`, follow: null, dist: 26 };
       } else if (chase && Math.random() < 0.7) {
         const r = st.residents[chase.targetId!];
-        shot = { x: chase.x, z: chase.z, text: `${r ? `${r.firstName} ${r.lastName}` : 'Someone'} is being chased`, follow: r && r.state !== 'inside' ? r.id : null, dist: 18 };
+        const was = chase.fromResident !== null ? st.residents[chase.fromResident] : null;
+        const zkey = chase.fromResident ?? -(chase.id + 1);
+        if (Math.random() < 0.4 || !r || r.state === 'inside') shot = { x: chase.x, z: chase.z, text: `${was ? `The zombie that was ${was.firstName}` : 'A zombie'} hunts ${r ? r.firstName : 'someone'}`, follow: zkey, dist: 17 };
+        else shot = { x: chase.x, z: chase.z, text: `${r.firstName} ${r.lastName} is being chased`, follow: r.id, dist: 18 };
       } else {
         const out = st.residents.filter((r) => r.state !== 'inside' && r.condition !== 'dead' && r.condition !== 'zombie');
         const r = out.length ? out[Math.floor(Math.random() * out.length)] : null;
@@ -360,7 +431,11 @@ export class SimController {
       if (r !== null && r >= 0) this.dispatch({ type: 'infect', pathogen: pid, ids: [r] });
       return;
     }
-    if (r !== null && r >= 0) { this.select({ kind: 'resident', id: r }, dbl || this.follow); return; }
+    if (r !== null) {
+      if (r >= 0) this.select({ kind: 'resident', id: r }, dbl || this.follow);
+      else this.select({ kind: 'zombie', id: -r - 1 }, dbl || this.follow);
+      return;
+    }
     const b = this.renderer.pickBuilding(clientX, clientY);
     if (b !== null) { this.select({ kind: 'building', id: b }); return; }
     this.select(null);

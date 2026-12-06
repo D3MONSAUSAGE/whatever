@@ -8,6 +8,7 @@ import { HAIR, PANTS, SHIRTS, SKIN } from '../agents/population';
 import { PRESETS, TRAIT_RANGES, clampTraits } from './pathogens';
 import { onInfected, onLost, onStopped } from '../events/stories';
 import { conditions } from '../events/weather';
+import { noteDanger } from '../agents/knowledge';
 
 export interface Threat { x: number; z: number; d: number; zombieId: number }
 
@@ -174,11 +175,30 @@ export function perceive(ctx: OutbreakCtx, buckets: Buckets) {
   ctx.threats.clear();
   const { residents } = ctx.state;
   const see = SEE_RADIUS * conditions(ctx.state).sight; // fog, storms and blackouts hide zombies
+  const note = ctx.state.tick % 30 === 0;
   for (const zb of ctx.state.zombies) {
-    for (const r of buckets.near(residents, zb.x, zb.z, see)) {
+    const seenBy = buckets.near(residents, zb.x, zb.z, see);
+    for (const r of seenBy) {
       const d = Math.hypot(r.x - zb.x, r.z - zb.z);
       const cur = ctx.threats.get(r.id);
       if (!cur || d < cur.d) ctx.threats.set(r.id, { x: zb.x, z: zb.z, d, zombieId: zb.id });
+    }
+    // Word gets around: the whole town learns where zombies were seen.
+    if (note && seenBy.length) noteDanger(ctx.state, zb.x, zb.z);
+  }
+  // Panic spreads: people who see someone running and screaming get scared too.
+  for (const [id, th] of ctx.threats) {
+    if (th.d > 4.5) continue;
+    const r = residents[id];
+    for (const o of buckets.near(residents, r.x, r.z, 4)) {
+      if (ctx.threats.has(o.id) || o.needs.fear >= 55) continue;
+      o.needs.fear = Math.min(55, o.needs.fear + 1.5);
+      if (o.needs.fear >= 30 && ctx.state.tick - o.lastScareTick > TICKS_PER_HOUR) {
+        o.lastScareTick = ctx.state.tick;
+        o.nextDecisionTick = Math.min(o.nextDecisionTick, ctx.state.tick + 5);
+        o.memories.push({ tick: ctx.state.tick, text: `Saw ${r.firstName} running and screaming`, importance: 0.7 });
+        if (o.memories.length > 30) o.memories.splice(0, o.memories.length - 30);
+      }
     }
   }
   for (const r of residents) {
@@ -351,7 +371,10 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
       if (zb.siegeId !== null) {
         const b = world.buildings[zb.siegeId];
         const atDoor = Math.hypot(b.door.x + 0.5 - zb.x, b.door.z + 0.5 - zb.z) < 0.9;
-        if (atDoor && b.occupants.length && ctx.rng.chance((0.00012 + T.aggression * 0.0004) * (STURDINESS[b.kind] ?? 0.8))) {
+        const boards = b.barricade ?? 0;
+        // Zombies claw at the boards; a boarded-up building is much harder to break into.
+        if (atDoor && boards > 0) b.barricade = Math.max(0, boards - 4 * PER_HOUR);
+        if (atDoor && b.occupants.length && ctx.rng.chance((0.00012 + T.aggression * 0.0004) * (STURDINESS[b.kind] ?? 0.8) * (1 - boards / 100 * 0.85))) {
           // The bravest adult inside tries to hold the door.
           const defender = b.occupants.map((id) => residents[id])
             .filter((o) => isAlive(o) && o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || o.traits.bravery > 0.5))
@@ -367,6 +390,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
           const br = ctx.state.breaches[b.id];
           ctx.state.breaches[b.id] = { tick: ctx.state.tick, count: (br?.count ?? 0) + 1 };
           ctx.state.story.totals.breakins++;
+          b.barricade = Math.max(0, boards - 50);
           if (victims.length) infect(ctx, ctx.rng.pick(victims), zb.pathogen, `Bitten when zombies broke into ${b.name}`, { zombie: zb });
           panicBuilding(ctx, b, `Zombies broke into ${b.name}`);
           zb.siegeId = null;

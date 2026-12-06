@@ -4,7 +4,7 @@ import type { SimEvent } from '../sim/core/types';
 import { formatClock } from '../sim/core/clock';
 import { townName } from '../sim/events/stories';
 
-const ICON: Record<string, string> = { story: '⭐', fire: '🔥', god: '✨', world: '🌦', mutation: '🧬', outbreak: '☣' };
+const ICON: Record<string, string> = { family: '👪', barricade: '🪵', story: '⭐', fire: '🔥', god: '✨', world: '🌦', mutation: '🧬', outbreak: '☣' };
 
 function iconFor(e: SimEvent) {
   if (e.kind === 'outbreak') {
@@ -101,7 +101,7 @@ function Heroes({ ctl }: { ctl: SimController }) {
         {zombies.map((z) => {
           const was = z.fromResident !== null ? st.residents[z.fromResident] : null;
           return (
-            <div key={z.id} className="board-row" onClick={() => ctl.jumpTo(z.x, z.z)}>
+            <div key={z.id} className="board-row" title="Go there and follow it" onClick={() => ctl.followZombie(z.id)}>
               <span className="rank">🧟</span><span className="who">{was ? `Once ${was.firstName} ${was.lastName}` : 'From out of town'}</span><b>{z.bites} bitten</b>
             </div>
           );

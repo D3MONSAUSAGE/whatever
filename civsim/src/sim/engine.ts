@@ -14,11 +14,13 @@ import { applyWorldCommand, isWorldCommand, type WorldCommand } from './events/c
 import { stepFires } from './events/fires';
 import { isHighlight, newStoryState, stepStories } from './events/stories';
 import { evacuate } from './agents/brain';
+import { buildingAt } from './agents/knowledge';
 
 export type Command = OutbreakCommand | WorldCommand;
 const MAX_FEED = 250;
 
 const MAX_EVENTS = 400;
+const MAX_BUILDING_LOG = 12;
 
 /**
  * Owns the canonical SimState. Everything that changes simulation state goes
@@ -48,7 +50,7 @@ export class Simulation {
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
       pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
-      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(),
+      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {},
     };
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
@@ -68,6 +70,8 @@ export class Simulation {
     s.power ??= { outUntil: -1 };
     s.fires ??= [];
     s.story ??= newStoryState();
+    s.danger ??= [];
+    s.buildingLog ??= {};
     for (const r of s.residents) r.feats ??= { stopped: 0, held: 0, spread: 0 };
     for (const z of s.zombies) z.bites ??= 0;
     for (const p of s.pathogens) p.patientZero ??= null;
@@ -98,13 +102,20 @@ export class Simulation {
 
   log(kind: string, text: string, actors: number[], x?: number, z?: number) {
     const ev: SimEvent = { tick: this.state.tick, kind, text, actors };
+    let where: import('./core/types').Building | null = null;
     if (x === undefined && actors.length) {
       // Where it happened: the first actor's spot (or the building they're in).
       const r = this.state.residents[actors[0]];
       if (r) {
-        const b = r.state === 'inside' && r.insideId !== null ? this.state.world.buildings[r.insideId] : null;
-        x = b ? b.x + b.w / 2 : r.x; z = b ? b.z + b.d / 2 : r.z;
+        where = r.state === 'inside' && r.insideId !== null ? this.state.world.buildings[r.insideId] : null;
+        x = where ? where.x + where.w / 2 : r.x; z = where ? where.z + where.d / 2 : r.z;
       }
+    }
+    if (!where && x !== undefined && z !== undefined && kind !== 'world') where = buildingAt(this.state.world.buildings, x, z);
+    if (where) {
+      const bl = (this.state.buildingLog[where.id] ??= []);
+      bl.push(ev);
+      if (bl.length > MAX_BUILDING_LOG) bl.splice(0, bl.length - MAX_BUILDING_LOG);
     }
     if (x !== undefined && z !== undefined) { ev.x = Math.round(x * 10) / 10; ev.z = Math.round(z * 10) / 10; }
     if (isHighlight(kind, text)) {

@@ -7,6 +7,8 @@ import type { OutbreakCtx } from '../outbreak/outbreak';
 import { resolveFight, steer } from '../outbreak/outbreak';
 import { conditions } from '../events/weather';
 import { isBurning } from '../events/fires';
+import { dangerAt } from './knowledge';
+import { isAlive } from '../outbreak/outbreak';
 
 export type BrainCtx = OutbreakCtx;
 
@@ -16,6 +18,7 @@ const clamp = (v: number, a = 0, b = 100) => (v < a ? a : v > b ? b : v);
 const ACTION_LABEL: Record<ActionId, string> = {
   sleep: 'Sleep', work: 'Work shift', school: 'Go to school', eat: 'Eat a meal', leisure: 'Relax in the park', stayHome: 'Stay home', shop: 'Buy groceries',
   flee: 'Run for safety', shelter: 'Shelter indoors', seekCare: 'Go to the hospital', fight: 'Fight the zombie',
+  barricade: 'Board up the doors and windows', fetchKids: 'Fetch the kids',
 };
 const OUTDOOR_ACTIONS: ActionId[] = ['work', 'school', 'leisure', 'shop', 'eat'];
 export const describeAction = (a: ActionId) => ACTION_LABEL[a];
@@ -30,6 +33,20 @@ function nearestOpen(ctx: BrainCtx, r: Resident, kinds: Building['kind'][], h: n
     if (d < bd) { bd = d; best = b; }
   }
   return best;
+}
+
+/** Most a building can be boarded up: planks need supplies, otherwise it's furniture against the door. */
+export const barricadeCap = (b: Building) => (b.resources.supplies > 0 ? 100 : 45);
+
+/** This resident's children who are alive and stuck in a building other than home (school, a shop…). */
+function kidsAway(ctx: BrainCtx, r: Resident): Resident[] {
+  const out: Resident[] = [];
+  for (const rel of r.relationships) {
+    if (rel.kind !== 'child') continue;
+    const k = ctx.state.residents[rel.id];
+    if (isAlive(k) && k.ageGroup === 'child' && k.state === 'inside' && k.insideId !== null && k.insideId !== k.homeId) out.push(k);
+  }
+  return out;
 }
 
 /** Is h within the resident's personal sleep window? */
@@ -103,6 +120,8 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     else f.push({ label: 'Pantry stocked', value: -0.5 });
     if (r.ageGroup === 'child') f.push({ label: 'Too young', value: -2 });
     if (!market) f.push({ label: 'Supermarket closed', value: -2 });
+    // During an outbreak someone still has to fetch food: braver people make the supply run.
+    if (r.needs.fear > 15 && home.resources.food < 5 && r.ageGroup !== 'child') f.push({ label: 'Family needs food', value: 0.6 + r.traits.bravery * 0.8 });
     push('shop', market?.id ?? null, f);
   }
   // Leisure
@@ -133,6 +152,15 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     }
   }
 
+  // ---- what the town knows: avoid places where zombies were seen
+  if (ctx.state.danger.length) {
+    for (const c of out) {
+      if (!OUTDOOR_ACTIONS.includes(c.action) || c.target === null || c.target === r.insideId) continue;
+      const tb = world.buildings[c.target];
+      if (dangerAt(ctx.state, tb.door.x, tb.door.z)) { c.factors.push({ label: `Zombies seen near ${tb.name}`, value: -0.8 }); c.score -= 0.8; }
+    }
+  }
+
   // ---- outbreak responses
   const fear = r.needs.fear / 100;
   const threat = ctx.threats.get(r.id);
@@ -160,6 +188,35 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     let shelterAt = r.insideId !== null ? world.buildings[r.insideId] : home;
     if (isBurning(ctx.state, shelterAt.id)) shelterAt = safeBuilding(ctx, r, { x: shelterAt.door.x, z: shelterAt.door.z }) ?? shelterAt;
     push('shelter', shelterAt.id, [{ label: 'Fear', value: fear * 1.6 }, ...(r.insideId !== null ? [{ label: 'Already indoors', value: 0.2 }] : [])]);
+  }
+  // Board up the building they're hiding in.
+  if (r.insideId !== null && r.state === 'inside' && r.ageGroup !== 'child' && r.condition !== 'sick' && fear > 0.25) {
+    const b = world.buildings[r.insideId];
+    const lvl = b.barricade ?? 0;
+    const cap = barricadeCap(b);
+    if (lvl < cap - 1 && !isBurning(ctx.state, b.id)) {
+      push('barricade', b.id, [
+        { label: 'Fear', value: fear * 1.5 },
+        { label: 'Keep the zombies out', value: 0.35 },
+        { label: 'Diligence', value: r.traits.diligence * 0.4 },
+        lvl < 1 ? { label: 'Doors and windows unprotected', value: 0.2 } : { label: `Already ${Math.round(lvl)}% boarded up`, value: -(lvl / 100) * 1.6 },
+        ...(dangerAt(ctx.state, b.door.x, b.door.z, 10) ? [{ label: 'Zombies spotted nearby', value: 0.5 }] : []),
+        ...(cap < 100 ? [{ label: 'No planks, only furniture', value: -0.2 }] : []),
+      ]);
+    }
+  }
+  // Parents go and get their children.
+  if (r.ageGroup === 'adult' && fear > 0.3 && r.condition !== 'sick' && !threat) {
+    const kid = kidsAway(ctx, r)[0];
+    if (kid) {
+      const kb = world.buildings[kid.insideId!];
+      push('fetchKids', kb.id, [
+        { label: `${kid.firstName} is at ${kb.name}`, value: 0.9 + r.traits.empathy * 0.5 },
+        { label: 'Worry', value: fear * 0.6 },
+        { label: 'Distance', value: -dist(r, kb) / 150 },
+        ...(dangerAt(ctx.state, kb.door.x, kb.door.z) ? [{ label: 'Zombies seen near there', value: -0.3 }] : []),
+      ]);
+    }
   }
   if (threat && r.state !== 'inside') {
     const safe = safeBuilding(ctx, r, threat);
@@ -214,6 +271,19 @@ function enterBuilding(ctx: BrainCtx, r: Resident, b: Building) {
   r.state = 'inside';
   r.path = []; r.pathIndex = 0;
   if (!b.occupants.includes(r.id)) b.occupants.push(r.id);
+  // Someone bursting in terrified warns everyone inside.
+  if (r.needs.fear > 60 && b.occupants.length > 1) {
+    let warned = 0;
+    for (const oid of b.occupants) {
+      const o = ctx.state.residents[oid];
+      if (o === r || !isAlive(o) || o.needs.fear >= 50) continue;
+      o.needs.fear = Math.min(100, o.needs.fear + 30);
+      o.nextDecisionTick = Math.min(o.nextDecisionTick, ctx.state.tick + 3);
+      o.memories.push({ tick: ctx.state.tick, text: `${r.firstName} burst into ${b.name} warning about zombies`, importance: 0.85 });
+      warned++;
+    }
+    if (warned >= 2) ctx.log('warn', `${r.firstName} ${r.lastName} bursts into ${b.name} and warns ${warned} people about the zombies`, [r.id]);
+  }
   if (r.action === 'eat') consumeMeal(b);
   if (r.action === 'shop') {
     const home = ctx.state.world.buildings[r.homeId];
@@ -321,11 +391,35 @@ function move(ctx: BrainCtx, r: Resident) {
   if (r.pathIndex >= r.path.length) {
     r.path = []; r.pathIndex = 0;
     r.running = false;
+    if (r.action === 'fetchKids' && r.targetBuilding !== null) { pickUpKids(ctx, r, ctx.state.world.buildings[r.targetBuilding]); return; }
     if (r.targetBuilding !== null && r.action !== 'leisure' && isBurning(ctx.state, r.targetBuilding)) {
       r.state = 'outside'; r.nextDecisionTick = ctx.state.tick; // can't go in: it's on fire
     } else if (r.targetBuilding !== null && r.action !== 'leisure') enterBuilding(ctx, r, ctx.state.world.buildings[r.targetBuilding]);
     else { r.state = 'outside'; r.activityUntil = ctx.state.tick + 40 + ctx.rng.int(0, 120); }
   }
+}
+
+/** Arrived where the kids are: take every one of them home together. */
+function pickUpKids(ctx: BrainCtx, r: Resident, b: Building) {
+  const home = ctx.state.world.buildings[r.homeId];
+  const kids = kidsAway(ctx, r).filter((k) => k.insideId === b.id);
+  const goHome = (p: Resident) => {
+    exitBuilding(ctx, p);
+    p.action = 'shelter'; p.targetBuilding = home.id; p.targetTile = null; p.running = true;
+    p.x = p.prevX = b.door.x + 0.5; p.z = p.prevZ = b.door.z + 0.5;
+    if (!walkTo(ctx, p, home.door.x, home.door.z)) p.state = 'outside';
+    p.nextDecisionTick = ctx.state.tick + 150;
+  };
+  goHome(r);
+  if (!kids.length) { r.nextDecisionTick = ctx.state.tick; return; }
+  for (const k of kids) {
+    goHome(k);
+    k.needs.fear = Math.max(0, k.needs.fear - 25);
+    k.memories.push({ tick: ctx.state.tick, text: `${r.firstName} came to ${b.name} to take me home`, importance: 0.9 });
+  }
+  const names = kids.map((k) => k.firstName).join(' and ');
+  r.memories.push({ tick: ctx.state.tick, text: `Picked up ${names} from ${b.name}`, importance: 0.9 });
+  ctx.log('family', `${r.firstName} ${r.lastName} picks up ${names} from ${b.name} and heads home`, [r.id, ...kids.map((k) => k.id)]);
 }
 
 function updateNeeds(ctx: BrainCtx, r: Resident) {
@@ -343,6 +437,20 @@ function updateNeeds(ctx: BrainCtx, r: Resident) {
       if (n.hunger <= 5) r.nextDecisionTick = ctx.state.tick; // meal finished → reconsider now
     }
   }
+}
+
+function barricadeStep(ctx: BrainCtx, r: Resident, b: Building) {
+  const before = b.barricade ?? 0;
+  const cap = barricadeCap(b);
+  if (before === 0) ctx.log('barricade', `${r.firstName} ${r.lastName} starts boarding up ${b.name}`, [r.id]);
+  const after = Math.min(cap, before + (18 + r.traits.diligence * 14) * PER_HOUR);
+  b.barricade = after;
+  if (Math.floor(after / 10) > Math.floor(before / 10) && b.resources.supplies > 0) b.resources.supplies--;
+  if (before < 60 && after >= 60) {
+    ctx.log('barricade', `${b.name} is boarded up`, [r.id]);
+    r.memories.push({ tick: ctx.state.tick, text: `Boarded up ${b.name}`, importance: 0.8 });
+  }
+  if (after >= cap) r.nextDecisionTick = ctx.state.tick;
 }
 
 function fightStep(ctx: BrainCtx, r: Resident) {
@@ -363,6 +471,7 @@ export function stepResident(ctx: BrainCtx, r: Resident) {
   if (th && th.d < 5 && r.action !== 'flee' && r.action !== 'fight' && (r.lastDecision?.tick ?? -99) < ctx.state.tick - 10) r.nextDecisionTick = ctx.state.tick;
   if (ctx.state.tick >= r.nextDecisionTick) decide(ctx, r);
   if (r.action === 'fight' && r.fightTarget !== null) { fightStep(ctx, r); return; }
+  if (r.action === 'barricade' && r.state === 'inside' && r.insideId !== null && r.insideId === r.targetBuilding) barricadeStep(ctx, r, ctx.state.world.buildings[r.insideId]);
   if (r.state === 'walking') move(ctx, r);
   else if (r.state === 'outside' && r.action === 'leisure' && ctx.state.tick >= r.activityUntil) {
     const t = randomParkTile(ctx);

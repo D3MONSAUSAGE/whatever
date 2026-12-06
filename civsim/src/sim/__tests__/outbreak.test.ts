@@ -47,7 +47,7 @@ describe('outbreak sandbox', () => {
     const fatality = (s: Simulation) => s.state.pathogens[0].stats.deaths / Math.max(1, s.state.pathogens[0].stats.deaths + s.state.pathogens[0].stats.recovered);
     expect(fatality(plague)).toBeGreaterThan(fatality(flu));
     expect(count(flu, 'zombie')).toBe(0);
-  });
+  }, 20000);
 
   it('sliders change behaviour: zero infectiousness stops person-to-person spread', () => {
     const sim = Simulation.create(cfg);

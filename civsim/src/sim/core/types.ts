@@ -39,6 +39,8 @@ export interface Building {
   /** Opening hours [open, close) in hours; null = always open. */
   hours: [number, number] | null;
   accessible: boolean;
+  /** 0–100: how well the doors and windows are boarded up (missing in old saves = 0). */
+  barricade?: number;
   /** Cosmetic seed + palette index chosen at generation time. */
   style: number;
 }
@@ -77,7 +79,7 @@ export interface World {
   town: { x0: number; z0: number; x1: number; z1: number };
 }
 
-export type ActionId = 'sleep' | 'work' | 'school' | 'eat' | 'leisure' | 'stayHome' | 'shop' | 'flee' | 'shelter' | 'seekCare' | 'fight';
+export type ActionId = 'sleep' | 'work' | 'school' | 'eat' | 'leisure' | 'stayHome' | 'shop' | 'flee' | 'shelter' | 'seekCare' | 'fight' | 'barricade' | 'fetchKids';
 
 export interface DecisionFactor { label: string; value: number }
 export interface ScoredAction { action: ActionId; score: number; factors: DecisionFactor[]; target: number | null }
@@ -255,4 +257,10 @@ export interface SimState {
   power: { outUntil: number };
   fires: Fire[];
   story: StoryState;
+  /** Places zombies were seen recently; word gets around and people avoid them. */
+  danger: DangerSpot[];
+  /** Recent happenings per building (building id → newest last), for the building story. */
+  buildingLog: Record<number, SimEvent[]>;
 }
+
+export interface DangerSpot { x: number; z: number; tick: number }
