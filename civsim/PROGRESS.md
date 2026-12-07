@@ -181,3 +181,15 @@ Built on user request ahead of the Phase 2 roadmap order.
   - Town remembers where zombies were seen (3 game hours) and avoids going there.
   - Supply runs: braver people go for food when the pantry runs out mid-outbreak.
 - Tests: `smart.test.ts` (4 tests). 27 passing.
+
+## 🛡 Defend the Town (tower-defence mode)
+- `sim/game/defense.ts`: deterministic game state in `SimState.game`, driven by `game*` commands and `stepGame` in `tick()`.
+  - Waves of zombies (with HP) march from a named side of town toward the centre; later waves come from two sides. After the last wave the army arrives on a timer (win), or finish the cure (win). Lose if alive share drops under the goal.
+  - **Fortify any building** (the user's idea: homes are the towers): L1 boarded up, L2 rooftop shooter, L3 sniper nest + searchlight (ignores night/fog). The shooter is a real resident inside (armed > trained > bravest); empty building = empty roof. Kills credit the resident (hero stories).
+  - Spike traps on streets (slow + damage). Abilities: arm residents, supply drop, emergency alert, airstrike (cooldown), fund the cure. Repair/sell.
+  - Points: start budget, hourly income scaled by survivors, bounty per kill. Stars and score; best score per difficulty in localStorage.
+  - Residents value a fortified home during a game (stay home → shooters on roofs).
+- Balance (headless bot): idle loses all difficulties; simple fortify bot wins easy/normal, loses hard.
+- UI: 🛡 Defend button / B key, setup modal, HUD (wave timer, alive bar with goal marker, cure bar, tools), building defence section, game-over modal. God tools disabled during a game.
+- Render `render/defenseFx.ts`: rooftop riflemen with muzzle flashes + tracers, searchlight cones, spike traps, airstrike fireball + scorch, range rings and placement preview. Audio: gunshots, booms, wave siren, victory/defeat stings.
+- Tests: `defense.test.ts` (6). 33 passing.

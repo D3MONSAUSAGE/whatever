@@ -152,6 +152,20 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     }
   }
 
+  // ---- defend mode: a fortified home is the safest place, and someone has to man the roof
+  const game = ctx.state.game;
+  if (game && !game.outcome && (ctx.state.zombies.length || game.wave > 0)) {
+    const fort = game.structures.find((x) => x.kind === 'house' && x.building === r.homeId);
+    if (fort) {
+      for (const c of out) {
+        if ((c.action === 'stayHome' || c.action === 'sleep' || c.action === 'shelter') && c.target === r.homeId) {
+          const v = fort.level >= 2 ? 0.9 : 0.5;
+          c.factors.push({ label: fort.level >= 2 ? 'Guarding the fortified home' : 'Home is boarded up', value: v }); c.score += v;
+        }
+      }
+    }
+  }
+
   // ---- what the town knows: avoid places where zombies were seen
   if (ctx.state.danger.length) {
     for (const c of out) {
@@ -442,7 +456,7 @@ function updateNeeds(ctx: BrainCtx, r: Resident) {
 function barricadeStep(ctx: BrainCtx, r: Resident, b: Building) {
   const before = b.barricade ?? 0;
   const cap = barricadeCap(b);
-  if (before === 0) ctx.log('barricade', `${r.firstName} ${r.lastName} starts boarding up ${b.name}`, [r.id]);
+  if (before === 0 && !(ctx.state.buildingLog[b.id] ?? []).some((e) => e.kind === 'barricade' && ctx.state.tick - e.tick < TICKS_PER_HOUR * 2)) ctx.log('barricade', `${r.firstName} ${r.lastName} starts boarding up ${b.name}`, [r.id]);
   const after = Math.min(cap, before + (18 + r.traits.diligence * 14) * PER_HOUR);
   b.barricade = after;
   if (Math.floor(after / 10) > Math.floor(before / 10) && b.resources.supplies > 0) b.resources.supplies--;

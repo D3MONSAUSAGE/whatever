@@ -30,7 +30,7 @@ const alive = (r: Resident) => r.condition !== 'dead' && r.condition !== 'zombie
 
 /** Events worth keeping in the Stories feed. */
 export function isHighlight(kind: string, text: string): boolean {
-  if (kind === 'story' || kind === 'fire' || kind === 'god' || kind === 'world' || kind === 'mutation' || kind === 'family') return true;
+  if (kind === 'story' || kind === 'fire' || kind === 'god' || kind === 'world' || kind === 'mutation' || kind === 'family' || kind === 'game') return true;
   if (kind === 'barricade') return /is boarded up/.test(text);
   if (kind !== 'outbreak') return false;
   return /broke into|stopped a zombie|turned into a zombie|holds the door|died of/.test(text);

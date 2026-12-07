@@ -7,6 +7,8 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { formatClock } from '../sim/core/clock';
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/core/types';
+import { ABILITIES, STRIKE_RADIUS, canTrap, fortification, roofRange, trapRadius, type Difficulty } from '../sim/game/defense';
+import type { PresetId } from '../sim/core/types';
 import { deleteSave, downloadFile, listSaves, readFile, readSave, writeSave, type SaveMeta } from './saves';
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error'; action?: { label: string; run: () => void } }
@@ -24,7 +26,7 @@ export function selectionKey(sel: Selection, st: import('../sim/core/types').Sim
   const zb = st.zombies.find((z) => z.id === sel.id);
   return zb && zb.fromResident !== null ? zb.fromResident : -(sel.id + 1);
 }
-export type Tool = 'select' | 'infect' | 'zombie' | 'fire';
+export type Tool = 'select' | 'infect' | 'zombie' | 'fire' | 'fortify' | 'trap' | 'arm' | 'supplies' | 'strike';
 
 export const SPEEDS = [1, 2, 4, 8, 16, 32] as const;
 const MAX_TICKS_PER_FRAME = 60;
@@ -122,7 +124,9 @@ export class SimController {
     const st = this.sim.state;
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
     this.watchSelection();
+    this.watchGame();
     const sel = selectionKey(this.selection, st);
+    if (this.renderer) this.renderer.selectedBuilding = this.selection?.kind === 'building' ? this.selection.id : null;
     if (this.director && this.renderer) this.directorStep(dt);
     this.watchPapers();
     this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView, this.director ? this.directorFollow : null, this.paused);
@@ -135,6 +139,7 @@ export class SimController {
         position: (id) => rd.residentPosition(id, st),
         followFear: fr && fr.condition !== 'dead' && fr.condition !== 'zombie' ? fr.needs.fear : null,
         rain: rd.weather.rain, strikes: rd.weather.strikes,
+        shots: rd.defense.newShots, booms: rd.defense.newBooms,
         fires: st.fires.filter((x) => !x.out).map((x) => { const b = st.world.buildings[x.building]; return new THREE.Vector3(b.x + b.w / 2 - st.world.width / 2, 2, b.z + b.d / 2 - st.world.height / 2); }),
       });
     }
@@ -409,7 +414,101 @@ export class SimController {
   }
 
   setInfectionView(on: boolean) { this.infectionView = on; this.notify(); }
-  setTool(t: Tool) { this.tool = t; this.notify(); }
+  setTool(t: Tool) { this.tool = t; if (this.renderer) this.renderer.preview = null; this.notify(); }
+
+  // ------------------------------------------------------------ defend the town
+
+  /** Set when a game ends, so the UI can show the result. */
+  gameOverSeen: number | null = null;
+  showGameOver = false;
+
+  /** Start a Defend-the-Town game on a fresh copy of this town (or a brand-new one). */
+  startDefense(difficulty: Difficulty, threat: PresetId = 'zombie', newTown = false) {
+    this.rememberForUndo();
+    const cfg = { ...this.sim.state.config };
+    if (newTown) cfg.seed = `town-${Math.floor(Math.random() * 1e6)}`;
+    this.setDirector(false);
+    this.newWorld(cfg);
+    this.sim.dispatch({ type: 'gameStart', difficulty, threat });
+    this.checkpoint = null;
+    this.gameOverSeen = null; this.showGameOver = false;
+    this.paused = false; this.speed = 1;
+    this.notify();
+  }
+
+  quitDefense() { this.sim.dispatch({ type: 'gameQuit' }); this.setTool('select'); this.showGameOver = false; this.notify(); }
+
+  private watchGame() {
+    const g = this.sim.state.game;
+    if (!g?.outcome || this.gameOverSeen === g.outcome.tick) return;
+    this.gameOverSeen = g.outcome.tick;
+    this.showGameOver = true;
+    this.tool = 'select';
+    try {
+      const key = `civsim.best.${g.difficulty}`;
+      const best = Number(localStorage.getItem(key) ?? 0);
+      if (g.outcome.won && g.outcome.score > best) localStorage.setItem(key, String(g.outcome.score));
+    } catch { /* storage unavailable */ }
+    this.notify();
+  }
+
+  bestScore(d: Difficulty): number { try { return Number(localStorage.getItem(`civsim.best.${d}`) ?? 0); } catch { return 0; } }
+
+  /** Show what the active defence tool would do under the cursor. */
+  hover(clientX: number, clientY: number) {
+    const rd = this.renderer, g = this.sim.state.game;
+    if (!rd) return;
+    if (!g || g.outcome || this.tool === 'select' || this.tool === 'infect' || this.tool === 'zombie' || this.tool === 'fire') { rd.preview = null; return; }
+    if (this.tool === 'trap' || this.tool === 'strike') {
+      const t = rd.pickTile(clientX, clientY);
+      if (!t) { rd.preview = null; return; }
+      rd.preview = this.tool === 'trap'
+        ? { x: t.x + 0.5, z: t.z + 0.5, radius: trapRadius(1), ok: !canTrap(this.sim.state, t.x, t.z) }
+        : { x: t.x + 0.5, z: t.z + 0.5, radius: STRIKE_RADIUS, ok: g.points >= ABILITIES.strike.cost && (g.cooldowns.strike ?? 0) <= this.sim.state.tick };
+      return;
+    }
+    const bid = rd.pickBuilding(clientX, clientY);
+    if (bid === null) { rd.preview = null; return; }
+    const b = this.sim.state.world.buildings[bid];
+    const f = fortification(this.sim.state, bid);
+    const cost = this.tool === 'fortify' ? 25 : ABILITIES[this.tool].cost;
+    rd.preview = { x: b.x + b.w / 2, z: b.z + b.d / 2, radius: this.tool === 'fortify' ? roofRange(2) : Math.max(b.w, b.d) * 0.75, ok: g.points >= cost && !(this.tool === 'fortify' && f) };
+  }
+
+  private defenseClick(clientX: number, clientY: number): boolean {
+    const rd = this.renderer!, st = this.sim.state;
+    if (!st.game || st.game.outcome) return false;
+    const say = (t: string) => this.showToast(t, 'error');
+    if (this.tool === 'trap') {
+      const t = rd.pickTile(clientX, clientY);
+      const why = t ? canTrap(st, t.x, t.z) : 'Click on the ground';
+      if (why) say(why); else this.dispatch({ type: 'gameTrap', x: t!.x, z: t!.z });
+      return true;
+    }
+    if (this.tool === 'strike') {
+      const t = rd.pickTile(clientX, clientY);
+      if (!t) return true;
+      if (st.game.points < ABILITIES.strike.cost) { say('Not enough points'); return true; }
+      this.dispatch({ type: 'gameAbility', ability: 'strike', x: t.x + 0.5, z: t.z + 0.5 });
+      this.setTool('select');
+      return true;
+    }
+    if (this.tool === 'fortify' || this.tool === 'arm' || this.tool === 'supplies') {
+      const bid = rd.pickBuilding(clientX, clientY);
+      if (bid === null) { say('Click on a building'); return true; }
+      if (this.tool === 'fortify') {
+        if (fortification(st, bid)) this.select({ kind: 'building', id: bid });
+        else if (st.game.points < 25) say('Not enough points');
+        else { this.dispatch({ type: 'gameFortify', building: bid }); this.select({ kind: 'building', id: bid }); }
+      } else {
+        const a = ABILITIES[this.tool];
+        if (st.game.points < a.cost) say('Not enough points');
+        else { this.dispatch({ type: 'gameAbility', ability: this.tool, building: bid }); this.setTool('select'); }
+      }
+      return true;
+    }
+    return false;
+  }
   setActivePathogen(id: number | null) { this.activePathogen = id; this.notify(); }
 
   /** Handle a click on the canvas: tools first, then residents over buildings. */
@@ -421,6 +520,7 @@ export class SimController {
       if (t) this.dispatch({ type: 'spawnZombies', pathogen: pid, count: 1, x: t.x, z: t.z });
       return;
     }
+    if (this.tool !== 'select' && this.tool !== 'infect' && this.tool !== 'zombie' && this.tool !== 'fire') { this.defenseClick(clientX, clientY); return; }
     if (this.tool === 'fire') {
       const b = this.renderer.pickBuilding(clientX, clientY);
       if (b !== null) this.dispatch({ type: 'fire', building: b });

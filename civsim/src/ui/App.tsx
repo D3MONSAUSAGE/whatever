@@ -9,6 +9,8 @@ import { OutbreakPanel } from './OutbreakPanel';
 import { GamePanel, ToastView } from './GamePanel';
 import { StoriesPanel } from './StoriesPanel';
 import { Newspaper } from './Newspaper';
+import { DefenseHud, DefenseSetup, GameOver } from './DefensePanel';
+import { ABILITIES } from '../sim/game/defense';
 import { currentWeather, powerOut, WEATHER_ICON, WEATHER_LABEL } from '../sim/events/weather';
 import { STATUS_COLORS, statusOf } from '../render/residents';
 
@@ -30,6 +32,7 @@ export function App() {
   const [showLab, setShowLab] = useState(false);
   const [showGame, setShowGame] = useState(false);
   const [showStories, setShowStories] = useState(false);
+  const [showDefSetup, setShowDefSetup] = useState(false);
 
   useEffect(() => {
     ctl.attach(host.current!);
@@ -44,7 +47,7 @@ export function App() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'g') setShowGame((v) => !v);
       if (e.key.toLowerCase() === 'v') ctl.setInfectionView(!ctl.infectionView);
-      if (e.key === 'Escape') { setShowGame(false); if (ctl.paperDay !== null) { ctl.paperDay = null; ctl.notify(); } if (ctl.director) ctl.setDirector(false); }
+      if (e.key === 'Escape') { setShowGame(false); setShowDefSetup(false); if (ctl.paperDay !== null) { ctl.paperDay = null; ctl.notify(); } if (ctl.director) ctl.setDirector(false); }
       if (e.code === 'Space') { e.preventDefault(); ctl.togglePause(); }
       if (e.key === 'Escape') { if (ctl.tool !== 'select') ctl.setTool('select'); else ctl.select(null); }
       if (e.key.toLowerCase() === 'o') { setShowLab((v) => !v); setShowStories(false); }
@@ -52,6 +55,7 @@ export function App() {
       if (e.key.toLowerCase() === 'f') ctl.setDirector(!ctl.director);
       if (e.key.toLowerCase() === 'm') { ctl.audio.setMuted(!ctl.audio.muted); ctl.notify(); }
       if (e.key.toLowerCase() === 'c') ctl.setFollow(!ctl.follow);
+      if (e.key.toLowerCase() === 'b') { if (ctl.sim.state.game && !ctl.sim.state.game.outcome) ctl.setTool(ctl.tool === 'fortify' ? 'select' : 'fortify'); else setShowDefSetup((v) => !v); }
       const n = Number(e.key);
       if (n >= 1 && n <= SPEEDS.length) ctl.setSpeed(SPEEDS[n - 1]);
     };
@@ -83,6 +87,7 @@ export function App() {
           down.current = null;
         }}
         onDoubleClick={(e) => ctl.click(e.clientX, e.clientY, true)}
+        onPointerMove={(e) => { if (ctl.tool !== 'select') ctl.hover(e.clientX, e.clientY); }}
         onContextMenu={(e) => e.preventDefault()}
       />
 
@@ -120,14 +125,23 @@ export function App() {
         <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁<span className="lbl"> Infection</span></button>
         <button className={showStories ? 'active' : ''} onClick={() => { setShowStories(!showStories); setShowLab(false); }} title="Stories, heroes & newspapers (N)">📖<span className="lbl"> Stories</span></button>
         <button className={`director-toggle ${ctl.director ? 'active' : ''}`} onClick={() => ctl.setDirector(!ctl.director)} title="Director: the camera finds the action by itself (F)">🎬<span className="lbl"> Director</span></button>
+        <button className={`defend-toggle ${st.game && !st.game.outcome ? 'active' : ''}`} onClick={() => { if (st.game && !st.game.outcome) { setShowLab(false); setShowStories(false); } else setShowDefSetup(true); }} title="Defend the Town: a tower-defence game (B)">🛡<span className="lbl"> Defend</span></button>
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => { setShowLab(!showLab); setShowStories(false); }} title="Outbreak Lab (O)">☣<span className="lbl"> Outbreak</span></button>
       </header>
 
 
+      {st.game && !showLab && !showStories && !ctl.director && <DefenseHud ctl={ctl} />}
+      {showDefSetup && <DefenseSetup ctl={ctl} onClose={() => setShowDefSetup(false)} />}
+      {ctl.showGameOver && <GameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} />}
       {showLab && <OutbreakPanel key={ctl.generation} ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
       {ctl.tool !== 'select' && (
         <div className="panel tool-banner">
-          {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}` : ctl.tool === 'fire' ? '🔥 Click a building to set it on fire' : `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`}
+          {ctl.tool === 'infect' ? `🎯 Click a person to infect them with ${activeP?.name ?? 'the disease'}`
+            : ctl.tool === 'fire' ? '🔥 Click a building to set it on fire'
+            : ctl.tool === 'zombie' ? `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`
+            : ctl.tool === 'fortify' ? '🏠 Click buildings to board them up (green ring = rooftop range at level 2). Click a fortified one to upgrade it.'
+            : ctl.tool === 'trap' ? '🪤 Click streets to lay spike traps'
+            : `${ABILITIES[ctl.tool].icon} ${ctl.tool === 'strike' ? 'Click where the airstrike should hit' : `Click a building: ${ABILITIES[ctl.tool].desc}`}`}
           <button onClick={() => ctl.setTool('select')}>Done (Esc)</button>
         </div>
       )}
@@ -160,7 +174,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · O outbreak lab · M mute · T town &amp; saves · V infection view · N stories · F director</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · B defend · O outbreak lab · M mute · T town &amp; saves · V infection view · N stories · F director</div>
         </div>
       )}
     </div>

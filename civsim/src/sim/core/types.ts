@@ -150,6 +150,12 @@ export interface Zombie {
   biteReadyTick: number;
   /** People this zombie has bitten. */
   bites: number;
+  /** Defend mode: hit points (towers and traps wear them down). Missing = 2. */
+  hp?: number;
+  /** Defend mode: where a wave zombie is marching to (town centre) until it finds prey. */
+  goal?: { x: number; z: number } | null;
+  /** Tick until which the zombie is slowed (spike traps). */
+  slowUntil?: number;
 }
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
@@ -195,6 +201,8 @@ export interface Resident {
   lastScareTick: number;
   /** Story stats: zombies stopped, doors held, people they passed a disease on to. */
   feats: { stopped: number; held: number; spread: number };
+  /** Defend mode: handed a weapon by the player (fights like police). */
+  armed?: boolean;
 }
 
 export interface SimEvent {
@@ -261,6 +269,8 @@ export interface SimState {
   danger: DangerSpot[];
   /** Recent happenings per building (building id → newest last), for the building story. */
   buildingLog: Record<number, SimEvent[]>;
+  /** Defend-the-town game in progress (null in sandbox mode). */
+  game: import('../game/defense').GameState | null;
 }
 
 export interface DangerSpot { x: number; z: number; tick: number }

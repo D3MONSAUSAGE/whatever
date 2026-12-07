@@ -212,3 +212,48 @@ button:disabled { opacity: 0.4; cursor: default; }
 .link-btn { background: none; border: none; color: #8fb8ff; padding: 6px 0; cursor: pointer; font-size: 12px; text-align: left; }
 .link-btn:hover { text-decoration: underline; }
 .zombie-insp .name { color: #a8d878; }
+
+/* ---- defend the town */
+.defense-hud { width: 330px; }
+.dh-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.dh-head .points { font-size: 18px; font-weight: 700; color: #ffd76a; }
+.wave-box { padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.06); margin-bottom: 8px; font-size: 13px; }
+.wave-box.soon { background: rgba(239,91,91,0.22); animation: pulse 1s infinite alternate; }
+.wave-box.won { background: rgba(90,209,122,0.2); } .wave-box.lost { background: rgba(239,91,91,0.2); }
+.wave-box a { margin-left: 6px; color: #8fb8ff; cursor: pointer; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 rgba(239,91,91,0.0); } to { box-shadow: 0 0 0 3px rgba(239,91,91,0.35); } }
+.town-bar .track { position: relative; }
+.town-bar .goal { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; opacity: 0.8; }
+.dh-stats { margin: 4px 0 2px; }
+.dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dbtn { display: grid; grid-template-columns: 22px 1fr; grid-template-rows: auto auto; align-items: center; text-align: left; padding: 6px 8px; gap: 0 6px; }
+.dbtn .ic { grid-row: span 2; font-size: 18px; }
+.dbtn .lb { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dbtn .cost { font-size: 11px; opacity: 0.75; }
+.dbtn.active { outline: 2px solid #ffd76a; background: rgba(255,215,106,0.18); }
+.dbtn:disabled { opacity: 0.4; }
+.small-btn { font-size: 11px; padding: 3px 8px; opacity: 0.8; }
+.row.end { justify-content: flex-end; margin-top: 10px; }
+.row.wrap { flex-wrap: wrap; }
+.bdef { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(106,168,255,0.08); border: 1px solid rgba(106,168,255,0.25); }
+.bdef h4 { margin-top: 0 !important; }
+.lvl-pips { display: flex; gap: 6px; margin-bottom: 6px; }
+.lvl-pips span { opacity: 0.25; font-size: 18px; } .lvl-pips span.on { opacity: 1; }
+.warn-text { color: #f4c84a; }
+.defense-setup { width: 520px; }
+.defense-setup .how { padding-left: 18px; margin: 8px 0; font-size: 12.5px; line-height: 1.45; }
+.diff-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.diff-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px; text-align: left; font-size: 12px; }
+.diff-card b { font-size: 15px; }
+.diff-card.active { outline: 2px solid #ffd76a; background: rgba(255,215,106,0.14); }
+.diff-card .best { color: #ffd76a; }
+.check { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 12.5px; }
+button.big { font-size: 15px; padding: 8px 16px; }
+.gameover { text-align: center; width: 440px; }
+.gameover .go-title { font-size: 26px; font-weight: 800; margin: 6px 0; }
+.gameover.won .go-title { color: #ffd76a; } .gameover.lost .go-title { color: #ff7b7b; }
+.stars { font-size: 34px; letter-spacing: 6px; } .stars span { color: rgba(255,255,255,0.18); } .stars span.on { color: #ffd76a; text-shadow: 0 0 12px rgba(255,215,106,0.6); }
+.go-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+.go-stats div { background: rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 4px; display: flex; flex-direction: column; }
+.go-stats b { font-size: 20px; } .go-stats span { font-size: 11px; opacity: 0.7; }
+.defend-toggle.active { background: rgba(106,168,255,0.3); }

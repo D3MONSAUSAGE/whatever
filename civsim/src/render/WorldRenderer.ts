@@ -10,6 +10,7 @@ import { CameraRig } from './cameraRig';
 import { BuildingLabels } from './labels';
 import { WeatherFx } from './weatherFx';
 import { EffectsFx } from './fx';
+import { DefenseFx, type Preview } from './defenseFx';
 import { powerUniform } from './glow';
 import { currentWeather, powerOut } from '../sim/events/weather';
 
@@ -34,6 +35,10 @@ export class WorldRenderer {
   private labels: BuildingLabels;
   weather = new WeatherFx();
   fx = new EffectsFx();
+  defense = new DefenseFx();
+  /** Set by the controller: building to show a range ring for, and the tool preview under the cursor. */
+  selectedBuilding: number | null = null;
+  preview: Preview | null = null;
   stats = { fps: 0, drawCalls: 0, triangles: 0 };
   private fpsAcc = 0; private fpsFrames = 0;
 
@@ -48,7 +53,7 @@ export class WorldRenderer {
     this.labels = new BuildingLabels(container);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.3, 1500);
     this.scene.fog = new THREE.Fog(0xcde6ff, 120, 420);
-    this.scene.add(this.staticGroup, this.residents.group, this.weather.group, this.fx.group);
+    this.scene.add(this.staticGroup, this.residents.group, this.weather.group, this.fx.group, this.defense.group);
     window.addEventListener('resize', this.resize);
     this.resize();
   }
@@ -65,6 +70,7 @@ export class WorldRenderer {
     this.world = world;
     this.labels.reset();
     this.fx.reset();
+    this.defense.reset();
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -97,6 +103,7 @@ export class WorldRenderer {
     const power = powerOut(state) ? 0 : 1;
     powerUniform.value += (power - powerUniform.value) * Math.min(1, dt * (power ? 1.5 : 8));
     this.fx.update(state, this.time);
+    this.defense.update(state, this.time, this.selectedBuilding, this.preview);
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.time;
     if (infectionView) this.renderer.toneMappingExposure *= 0.72; // dim the town so status colours pop
     const camDist = this.rig ? this.camera.position.distanceTo(this.rig.controls.target) : 60;

@@ -321,7 +321,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
     if (!ctx.state.zombies.includes(zb)) continue; // stopped earlier this tick
     zb.prevX = zb.x; zb.prevZ = zb.z;
     const T = pathogens[zb.pathogen].traits;
-    const speed = WALK_SPEED * T.zombieSpeed;
+    const speed = WALK_SPEED * T.zombieSpeed * (zb.slowUntil !== undefined && zb.slowUntil > t ? 0.35 : 1);
     let target = zb.targetId !== null ? residents[zb.targetId] : null;
     if (target && (!isAlive(target) || target.state === 'inside')) { target = null; zb.targetId = null; }
 
@@ -343,8 +343,12 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
           const d = Math.hypot(b.door.x + 0.5 - zb.x, b.door.z + 0.5 - zb.z);
           if (d < sense * 1.3 && d < sd) { sd = d; siege = b; }
         }
-        if (siege && zb.siegeId !== siege.id) { zb.siegeId = siege.id; setPath(ctx, zb, siege.door.x, siege.door.z); }
-        else if (!siege && (zb.pathIndex >= zb.path.length || zb.siegeId !== null)) {
+        if (siege && zb.siegeId !== siege.id) { zb.siegeId = siege.id; zb.goal = null; setPath(ctx, zb, siege.door.x, siege.door.z); }
+        else if (!siege && zb.goal) {
+          // Wave zombies march on the town centre until they find someone.
+          if (Math.hypot(zb.goal.x - zb.x, zb.goal.z - zb.z) < 4) zb.goal = null;
+          else if (zb.pathIndex >= zb.path.length) { setPath(ctx, zb, zb.goal.x, zb.goal.z, 8000); if (!zb.path.length) zb.goal = null; }
+        } else if (!siege && (zb.pathIndex >= zb.path.length || zb.siegeId !== null)) {
           zb.siegeId = null;
           for (let i = 0; i < 6; i++) {
             const gx = Math.floor(zb.x) + ctx.rng.int(-9, 9), gz = Math.floor(zb.z) + ctx.rng.int(-9, 9);
@@ -367,7 +371,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         }
       }
     } else {
-      followPath(zb, speed * (zb.siegeId !== null ? 1 : 0.6));
+      followPath(zb, speed * (zb.siegeId !== null || zb.goal ? 1 : 0.6));
       if (zb.siegeId !== null) {
         const b = world.buildings[zb.siegeId];
         const atDoor = Math.hypot(b.door.x + 0.5 - zb.x, b.door.z + 0.5 - zb.z) < 0.9;
@@ -403,7 +407,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
 const STURDINESS: Partial<Record<Building['kind'], number>> = {
   house: 1, apartment: 0.6, police: 0.2, firestation: 0.25, warehouse: 0.45, hospital: 0.7, school: 0.6, supermarket: 0.7, office: 0.5,
 };
-const isTrained = (r: Resident) => r.occupation === 'Police Officer' || r.occupation === 'Firefighter';
+export const isTrained = (r: Resident) => r.occupation === 'Police Officer' || r.occupation === 'Firefighter' || !!r.armed;
 
 function nearestBuildingName(ctx: OutbreakCtx, x: number, z: number): string {
   let best = '', bd = Infinity;
@@ -430,6 +434,22 @@ export function resolveFight(ctx: OutbreakCtx, r: Resident, zb: Zombie) {
   } else if (ctx.rng.chance(0.12 + ctx.state.pathogens[zb.pathogen].traits.aggression * 0.2)) {
     infect(ctx, r, zb.pathogen, 'Bitten while fighting a zombie', { zombie: zb });
   }
+}
+
+/** A zombie is put down (towers, traps, airstrikes): the body of whoever it was stays behind. */
+export function killZombie(ctx: OutbreakCtx, zb: Zombie) {
+  removeZombie(ctx, zb);
+  const victim = zb.fromResident !== null ? ctx.state.residents[zb.fromResident] : null;
+  if (victim) { victim.condition = 'dead'; victim.x = victim.prevX = zb.x; victim.z = victim.prevZ = zb.z; victim.state = 'outside'; }
+}
+
+/** Spawn one zombie with a random look at a tile (wave arrivals). */
+export function spawnZombieAt(ctx: OutbreakCtx, pid: number, x: number, z: number): Zombie {
+  const ap: Appearance = {
+    skin: ctx.rng.pick(SKIN), hair: ctx.rng.pick(HAIR), shirt: ctx.rng.pick(SHIRTS), pants: ctx.rng.pick(PANTS),
+    shoes: 0x222222, hairStyle: ctx.rng.int(0, 3), height: ctx.rng.range(0.92, 1.05),
+  };
+  return newZombie(ctx, pid, x + 0.5 + ctx.rng.range(-0.3, 0.3), z + 0.5 + ctx.rng.range(-0.3, 0.3), ap, null);
 }
 
 function removeZombie(ctx: OutbreakCtx, zb: Zombie) {

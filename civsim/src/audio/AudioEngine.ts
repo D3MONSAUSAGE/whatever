@@ -35,6 +35,9 @@ export interface AudioFrame {
   rain: number;
   strikes: number;
   fires: THREE.Vector3[];
+  /** Defend mode: rooftop shots and airstrikes that happened since the last frame (world positions). */
+  shots?: THREE.Vector3[];
+  booms?: THREE.Vector3[];
 }
 
 const MAX_VOICES = 28;
@@ -166,6 +169,10 @@ export class AudioEngine {
     this.rainBed.gain.setTargetAtTime(f.rain * 0.22, now, 0.6);
     if (this.lastStrikes === -1) this.lastStrikes = f.strikes;
     if (f.strikes !== this.lastStrikes) { this.lastStrikes = f.strikes; this.thunder(now + 0.25 + Math.random() * 1.6, (Math.random() * 2 - 1) * 0.6, 0.55); }
+
+    // Defend mode: gunfire and airstrikes.
+    for (const p of f.shots ?? []) { const sp = this.spatial(p, f.listener); if (sp.g > 0.03 && this.gate('shot', 0.07, now)) this.gunshot(now + Math.random() * 0.03, sp.pan, sp.g); }
+    for (const p of f.booms ?? []) { const sp = this.spatial(p, f.listener); this.boom(now + 0.05, sp.pan, Math.max(0.35, sp.g)); }
 
     // Fires: a roar at the nearest one, plus crackles.
     let fireG = 0, firePan = 0;
@@ -302,6 +309,13 @@ export class AudioEngine {
     if (e.kind === 'world' && /Blackout/.test(t)) { if (this.gate('power', 2, now)) this.powerDown(now); return; }
     if (e.kind === 'world' && /Power is back/.test(t)) { if (this.gate('power', 2, now)) this.blip(now, 440, 0.06, 0.2), this.blip(now + 0.15, 660, 0.06, 0.3); return; }
     if (e.kind === 'fire' && t.startsWith('🔥')) { if (this.gate('whoosh', 0.5, now)) this.whoosh(now, s.pan, Math.max(0.2, s.g) * 0.5); return; }
+    if (e.kind === 'game') {
+      if (/^🧟 Wave/.test(t)) { if (this.gate('wave', 2, now)) { this.siren(now, 0, 0.12); for (let i = 0; i < 4; i++) this.groan(now + 0.5 + i * 0.3, (Math.random() * 2 - 1) * 0.8, 0.16, false); } }
+      else if (/^🏆/.test(t)) this.fanfare(now, true);
+      else if (/^☠/.test(t)) this.fanfare(now, false);
+      else if (this.gate('gamebtn', 0.2, now)) this.blip(now, 660, 0.05, 0.1);
+      return;
+    }
     if (e.kind === 'paper') { if (this.gate('paper', 2, now)) { this.blip(now, 784, 0.05, 0.15); this.blip(now + 0.12, 1046, 0.05, 0.25); } return; }
     if (e.kind === 'mutation') { if (this.gate('mut', 2, now)) this.mutation(now); return; }
     if (e.kind === 'care') { if (this.gate('siren', 25, now) && s.g > 0.05) this.siren(now, s.pan, Math.max(0.08, s.g) * 0.12); return; }
@@ -581,6 +595,43 @@ export class AudioEngine {
     g.gain.linearRampToValueAtTime(0.12, t + 0.02);
     g.gain.linearRampToValueAtTime(0, t + 1.25);
     this.crack(t, 0, 0.3);
+  }
+
+  private gunshot(t: number, pan: number, gain: number) {
+    const g = this.out(pan, t + 0.6); if (!g) return;
+    const hp = this.filter('highpass', 700, 0.7, g);
+    this.noiseSrc(t, 0.25, hp);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain * 0.55, t + 0.003);
+    g.gain.setTargetAtTime(0, t + 0.01, 0.045);
+    const body = this.out(pan, t + 0.4); if (!body) return;
+    const o = this.osc('sine', 150, t, 0.15, body);
+    o.frequency.exponentialRampToValueAtTime(50, t + 0.12);
+    this.env(body.gain, t, gain * 0.3, 0.002, 0.12);
+  }
+
+  private boom(t: number, pan: number, gain: number) {
+    const g = this.out(pan, t + 3); if (!g) return;
+    const lp = this.filter('lowpass', 1200, 0.6, g);
+    lp.frequency.exponentialRampToValueAtTime(90, t + 1.8);
+    this.noiseSrc(t, 2.5, lp);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain * 1.3, t + 0.01);
+    g.gain.setTargetAtTime(0, t + 0.15, 0.6);
+    const sub = this.out(pan, t + 2); if (!sub) return;
+    const o = this.osc('sine', 70, t, 1.4, sub);
+    o.frequency.exponentialRampToValueAtTime(28, t + 1.2);
+    this.env(sub.gain, t, gain * 0.8, 0.01, 1.2);
+  }
+
+  private fanfare(t: number, won: boolean) {
+    const notes = won ? [523.3, 659.3, 784, 1046.5, 784, 1046.5] : [392, 370, 349.2, 293.7];
+    notes.forEach((f, i) => {
+      const s = t + i * (won ? 0.14 : 0.32);
+      const g = this.out(0, s + 1.6); if (!g) return;
+      this.osc(won ? 'triangle' : 'sawtooth', f, s, won ? 0.5 : 0.9, won ? g : this.filter('lowpass', 900, 0.7, g));
+      this.env(g.gain, s, won ? 0.09 : 0.06, 0.01, won ? 0.45 : 0.85);
+    });
   }
 
   private whoosh(t: number, pan: number, gain: number) {

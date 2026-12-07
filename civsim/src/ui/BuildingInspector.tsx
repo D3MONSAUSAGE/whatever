@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { SimController } from '../app/SimController';
 import { hourOfDay, inHours, formatClock } from '../sim/core/clock';
 import { buildingStory, type StoryLine } from '../sim/events/houseStory';
+import { BuildingDefense } from './DefensePanel';
 
 const KIND_LABEL: Record<string, string> = {
   house: 'House', apartment: 'Apartment block', hospital: 'Hospital', police: 'Police station', school: 'School',
@@ -38,6 +39,7 @@ export function BuildingInspector({ ctl, id }: { ctl: SimController; id: number 
         {boards > 0 && <span className="chip" title="How well the doors and windows are boarded up">🪵 {boards}%</span>}
       </div>
 
+      <BuildingDefense ctl={ctl} id={id} />
       <h4>What's going on inside</h4>
       <div className="story">
         {story.lines.map((l, i) => <Line key={i} ctl={ctl} line={l} />)}
