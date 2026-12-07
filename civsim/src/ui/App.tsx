@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SimController, SPEEDS } from '../app/SimController';
+import { SimController, SPEEDS, isTdTool } from '../app/SimController';
+import { PieceInspector, TdGameOver, TdHud } from './TdPanel';
+import { PIECE_INFO, TOWERS } from '../sim/game/td';
 import { formatClock, hourOfDay } from '../sim/core/clock';
 import { useController } from './useController';
 import { ResidentInspector } from './ResidentInspector';
@@ -55,7 +57,12 @@ export function App() {
       if (e.key.toLowerCase() === 'f') ctl.setDirector(!ctl.director);
       if (e.key.toLowerCase() === 'm') { ctl.audio.setMuted(!ctl.audio.muted); ctl.notify(); }
       if (e.key.toLowerCase() === 'c') ctl.setFollow(!ctl.follow);
-      if (e.key.toLowerCase() === 'b') { if (ctl.sim.state.game && !ctl.sim.state.game.outcome) ctl.setTool(ctl.tool === 'fortify' ? 'select' : 'fortify'); else setShowDefSetup((v) => !v); }
+      if (e.key.toLowerCase() === 'b') {
+        const s = ctl.sim.state;
+        if (s.game && !s.game.outcome) ctl.setTool(ctl.tool === 'fortify' ? 'select' : 'fortify');
+        else if (s.td && !s.td.outcome) ctl.setTool(ctl.tool === 'wall' ? 'select' : 'wall');
+        else setShowDefSetup((v) => !v);
+      }
       const n = Number(e.key);
       if (n >= 1 && n <= SPEEDS.length) ctl.setSpeed(SPEEDS[n - 1]);
     };
@@ -80,14 +87,16 @@ export function App() {
       <div
         className={`viewport ${ctl.tool !== 'select' ? 'tool' : ''}`}
         ref={host}
-        onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
+        onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; if (e.button === 0) ctl.pointerDown(e.clientX, e.clientY); }}
         onPointerUp={(e) => {
+          ctl.pointerUp();
           const d = down.current;
           if (d && e.button === 0 && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) ctl.click(e.clientX, e.clientY);
           down.current = null;
         }}
         onDoubleClick={(e) => ctl.click(e.clientX, e.clientY, true)}
         onPointerMove={(e) => { if (ctl.tool !== 'select') ctl.hover(e.clientX, e.clientY); }}
+        onPointerLeave={() => { ctl.pointerUp(); if (ctl.renderer) ctl.renderer.tdGhost = null; }}
         onContextMenu={(e) => e.preventDefault()}
       />
 
@@ -125,14 +134,15 @@ export function App() {
         <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁<span className="lbl"> Infection</span></button>
         <button className={showStories ? 'active' : ''} onClick={() => { setShowStories(!showStories); setShowLab(false); }} title="Stories, heroes & newspapers (N)">📖<span className="lbl"> Stories</span></button>
         <button className={`director-toggle ${ctl.director ? 'active' : ''}`} onClick={() => ctl.setDirector(!ctl.director)} title="Director: the camera finds the action by itself (F)">🎬<span className="lbl"> Director</span></button>
-        <button className={`defend-toggle ${st.game && !st.game.outcome ? 'active' : ''}`} onClick={() => { if (st.game && !st.game.outcome) { setShowLab(false); setShowStories(false); } else setShowDefSetup(true); }} title="Defend the Town: a tower-defence game (B)">🛡<span className="lbl"> Defend</span></button>
+        <button className={`defend-toggle ${(st.game && !st.game.outcome) || (st.td && !st.td.outcome) ? 'active' : ''}`} onClick={() => { if ((st.game && !st.game.outcome) || (st.td && !st.td.outcome)) { setShowLab(false); setShowStories(false); } else setShowDefSetup(true); }} title="Games: tower defence and Defend the Town (B)">🛡<span className="lbl"> Defend</span></button>
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => { setShowLab(!showLab); setShowStories(false); }} title="Outbreak Lab (O)">☣<span className="lbl"> Outbreak</span></button>
       </header>
 
 
       {st.game && !showLab && !showStories && !ctl.director && <DefenseHud ctl={ctl} />}
       {showDefSetup && <DefenseSetup ctl={ctl} onClose={() => setShowDefSetup(false)} />}
-      {ctl.showGameOver && <GameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} />}
+      {st.td && !showLab && !showStories && !ctl.director && <TdHud ctl={ctl} />}
+      {ctl.showGameOver && (st.td ? <TdGameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} /> : <GameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} />)}
       {showLab && <OutbreakPanel key={ctl.generation} ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
       {ctl.tool !== 'select' && (
         <div className="panel tool-banner">
@@ -141,13 +151,17 @@ export function App() {
             : ctl.tool === 'zombie' ? `🧟 Click the ground to drop a zombie (${activeP?.name ?? ''})`
             : ctl.tool === 'fortify' ? '🏠 Click buildings to board them up (green ring = rooftop range at level 2). Click a fortified one to upgrade it.'
             : ctl.tool === 'trap' ? '🪤 Click streets to lay spike traps'
-            : `${ABILITIES[ctl.tool].icon} ${ctl.tool === 'strike' ? 'Click where the airstrike should hit' : `Click a building: ${ABILITIES[ctl.tool].desc}`}`}
+            : ctl.tool === 'wall' ? '🧱 Click or drag across streets to build walls (💰5 each). The dotted line shows the route the zombies will take.'
+            : isTdTool(ctl.tool) ? `${PIECE_INFO[ctl.tool].icon} Click a rooftop, garden or street to place a ${TOWERS[ctl.tool].name} (💰${TOWERS[ctl.tool].cost}). The ring shows its range.`
+            : !(ctl.tool in ABILITIES) ? ''
+            : `${ABILITIES[ctl.tool as keyof typeof ABILITIES].icon} ${ctl.tool === 'strike' ? 'Click where the airstrike should hit' : `Click a building: ${ABILITIES[ctl.tool as keyof typeof ABILITIES].desc}`}`}
           <button onClick={() => ctl.setTool('select')}>Done (Esc)</button>
         </div>
       )}
 
       {sel?.kind === 'resident' && <ResidentInspector ctl={ctl} id={sel.id} />}
       {sel?.kind === 'building' && <BuildingInspector ctl={ctl} id={sel.id} />}
+      {sel?.kind === 'piece' && <PieceInspector ctl={ctl} id={sel.id} />}
       {sel?.kind === 'zombie' && <ZombieInspector ctl={ctl} zombie={ctl.sim.state.zombies.find((z) => z.id === sel.id) ?? null} />}
 
       <EventLog ctl={ctl} />
@@ -174,7 +188,7 @@ export function App() {
           <div>Left-drag rotate · Right-drag pan · Wheel zoom</div>
           <div>WASD / arrows pan · Q/E rotate · Z/X zoom</div>
           <div>Click a person or building to inspect · Double-click to follow</div>
-          <div>Space pause · 1–6 speed · C follow · Esc deselect · B defend · O outbreak lab · M mute · T town &amp; saves · V infection view · N stories · F director</div>
+          <div>Space pause · 1–6 speed · C follow · Esc deselect · B defend / build walls · O outbreak lab · M mute · T town &amp; saves · V infection view · N stories · F director</div>
         </div>
       )}
     </div>

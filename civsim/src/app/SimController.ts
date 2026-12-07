@@ -9,24 +9,27 @@ import * as THREE from 'three';
 import type { SimEvent } from '../sim/core/types';
 import { ABILITIES, STRIKE_RADIUS, canTrap, fortification, roofRange, trapRadius, type Difficulty } from '../sim/game/defense';
 import type { PresetId } from '../sim/core/types';
+import { type PieceKind, type TdDifficulty } from '../sim/game/td';
 import { deleteSave, downloadFile, listSaves, readFile, readSave, writeSave, type SaveMeta } from './saves';
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error'; action?: { label: string; run: () => void } }
 const AUTOSAVE_SECONDS = 60;
 
-export type Selection = { kind: 'resident' | 'building' | 'zombie'; id: number } | null;
+export type Selection = { kind: 'resident' | 'building' | 'zombie' | 'piece'; id: number } | null;
 
 /**
  * Render key for something that walks: residents (and the zombies they turned
  * into) use their resident id; zombies from out of town use -(zombie id + 1).
  */
 export function selectionKey(sel: Selection, st: import('../sim/core/types').SimState): number | null {
-  if (!sel || sel.kind === 'building') return null;
+  if (!sel || sel.kind === 'building' || sel.kind === 'piece') return null;
   if (sel.kind === 'resident') return sel.id;
   const zb = st.zombies.find((z) => z.id === sel.id);
   return zb && zb.fromResident !== null ? zb.fromResident : -(sel.id + 1);
 }
-export type Tool = 'select' | 'infect' | 'zombie' | 'fire' | 'fortify' | 'trap' | 'arm' | 'supplies' | 'strike';
+export type Tool = 'select' | 'infect' | 'zombie' | 'fire' | 'fortify' | 'trap' | 'arm' | 'supplies' | 'strike' | PieceKind;
+export const TD_TOOLS: readonly PieceKind[] = ['wall', 'rifle', 'flame', 'grenade', 'sniper', 'tesla'];
+export const isTdTool = (t: Tool): t is PieceKind => (TD_TOOLS as readonly string[]).includes(t);
 
 export const SPEEDS = [1, 2, 4, 8, 16, 32] as const;
 const MAX_TICKS_PER_FRAME = 60;
@@ -126,7 +129,11 @@ export class SimController {
     this.watchSelection();
     this.watchGame();
     const sel = selectionKey(this.selection, st);
-    if (this.renderer) this.renderer.selectedBuilding = this.selection?.kind === 'building' ? this.selection.id : null;
+    if (this.renderer) {
+      this.renderer.selectedBuilding = this.selection?.kind === 'building' ? this.selection.id : null;
+      this.renderer.selectedPiece = this.selection?.kind === 'piece' ? this.selection.id : null;
+      this.syncRoute();
+    }
     if (this.director && this.renderer) this.directorStep(dt);
     this.watchPapers();
     this.renderer?.render(st, alpha, dt, hour, sel, this.follow, this.infectionView, this.director ? this.directorFollow : null, this.paused);
@@ -139,7 +146,8 @@ export class SimController {
         position: (id) => rd.residentPosition(id, st),
         followFear: fr && fr.condition !== 'dead' && fr.condition !== 'zombie' ? fr.needs.fear : null,
         rain: rd.weather.rain, strikes: rd.weather.strikes,
-        shots: rd.defense.newShots, booms: rd.defense.newBooms,
+        shots: [...rd.defense.newShots, ...rd.td.newShots], booms: [...rd.defense.newBooms, ...rd.td.newBooms],
+        zaps: rd.td.newZaps, flames: rd.td.newFlames,
         fires: st.fires.filter((x) => !x.out).map((x) => { const b = st.world.buildings[x.building]; return new THREE.Vector3(b.x + b.w / 2 - st.world.width / 2, 2, b.z + b.d / 2 - st.world.height / 2); }),
       });
     }
@@ -164,6 +172,7 @@ export class SimController {
     this.generation++;
     this.autosaveIn = AUTOSAVE_SECONDS;
     this.renderer?.setWorld(this.sim.state.world);
+    this.routeKey = '';
     this.notify();
   }
 
@@ -266,11 +275,11 @@ export class SimController {
       if (zb && zb.fromResident !== null) sel = { kind: 'resident', id: zb.fromResident };
     }
     this.selection = sel;
-    this.follow = follow && !!sel && sel.kind !== 'building';
+    this.follow = follow && !!sel && (sel.kind === 'resident' || sel.kind === 'zombie');
     this.watched = sel && sel.kind === 'resident' ? { id: sel.id, condition: this.sim.state.residents[sel.id]?.condition, inside: this.sim.state.residents[sel.id]?.insideId ?? null } : null;
     this.notify();
   }
-  setFollow(f: boolean) { this.follow = f && !!this.selection && this.selection.kind !== 'building'; this.notify(); }
+  setFollow(f: boolean) { this.follow = f && !!this.selection && (this.selection.kind === 'resident' || this.selection.kind === 'zombie'); this.notify(); }
 
   /** Last known state of the selected resident, to announce changes (turned, died, went inside). */
   private watched: { id: number; condition: string | undefined; inside: number | null } | null = null;
@@ -280,6 +289,10 @@ export class SimController {
     const sel = this.selection;
     if (!sel) return;
     const st = this.sim.state;
+    if (sel.kind === 'piece') {
+      if (!st.td?.pieces.some((p) => p.id === sel.id)) { this.selection = null; this.notify(); }
+      return;
+    }
     if (sel.kind === 'zombie') {
       if (!st.zombies.some((z) => z.id === sel.id)) {
         this.selection = null; this.follow = false;
@@ -414,7 +427,15 @@ export class SimController {
   }
 
   setInfectionView(on: boolean) { this.infectionView = on; this.notify(); }
-  setTool(t: Tool) { this.tool = t; if (this.renderer) this.renderer.preview = null; this.notify(); }
+  setTool(t: Tool) {
+    this.tool = t;
+    if (this.renderer) {
+      this.renderer.preview = null; this.renderer.tdGhost = null;
+      // While building, a left-drag paints walls instead of turning the camera.
+      this.renderer.rig.controls.mouseButtons.LEFT = isTdTool(t) ? null as unknown as THREE.MOUSE : THREE.MOUSE.ROTATE;
+    }
+    this.notify();
+  }
 
   // ------------------------------------------------------------ defend the town
 
@@ -423,9 +444,9 @@ export class SimController {
   showGameOver = false;
 
   /** Start a Defend-the-Town game on a fresh copy of this town (or a brand-new one). */
-  startDefense(difficulty: Difficulty, threat: PresetId = 'zombie', newTown = false) {
+  startDefense(difficulty: Difficulty, threat: PresetId = 'zombie', newTown = false, size?: { size: number; population: number }) {
     this.rememberForUndo();
-    const cfg = { ...this.sim.state.config };
+    const cfg = { ...this.sim.state.config, ...size };
     if (newTown) cfg.seed = `town-${Math.floor(Math.random() * 1e6)}`;
     this.setDirector(false);
     this.newWorld(cfg);
@@ -439,6 +460,17 @@ export class SimController {
   quitDefense() { this.sim.dispatch({ type: 'gameQuit' }); this.setTool('select'); this.showGameOver = false; this.notify(); }
 
   private watchGame() {
+    const td = this.sim.state.td;
+    if (td?.outcome && this.gameOverSeen !== td.outcome.tick) {
+      this.gameOverSeen = td.outcome.tick;
+      this.showGameOver = true;
+      this.setTool('select');
+      try {
+        const key = `civsim.tdbest.${td.difficulty}`;
+        if (td.outcome.won && td.outcome.score > Number(localStorage.getItem(key) ?? 0)) localStorage.setItem(key, String(td.outcome.score));
+      } catch { /* storage unavailable */ }
+      return;
+    }
     const g = this.sim.state.game;
     if (!g?.outcome || this.gameOverSeen === g.outcome.tick) return;
     this.gameOverSeen = g.outcome.tick;
@@ -452,12 +484,94 @@ export class SimController {
     this.notify();
   }
 
+  tdBestScore(d: TdDifficulty): number { try { return Number(localStorage.getItem(`civsim.tdbest.${d}`) ?? 0); } catch { return 0; } }
+
+  // ------------------------------------------------------------ classic tower defence
+
+  private routeKey = '';
+  /** Keep the drawn route in step with the walls (recomputed only when the layout changes). */
+  private syncRoute() {
+    const td = this.sim.state.td;
+    const key = td ? `${this.generation}:${td.layout}:${td.outcome ? 1 : 0}` : '';
+    if (key === this.routeKey || !this.renderer) return;
+    this.routeKey = key;
+    this.renderer.td.setRoute(td && !td.outcome ? this.sim.tdRoute() : null);
+  }
+
+  /** Start classic tower defence on a fresh town of the chosen size. */
+  startTd(difficulty: TdDifficulty, size: number, population: number, newTown = false) {
+    this.rememberForUndo();
+    const cfg = { ...this.sim.state.config, size, population };
+    if (newTown) cfg.seed = `town-${Math.floor(Math.random() * 1e6)}`;
+    this.setDirector(false);
+    this.newWorld(cfg);
+    this.sim.dispatch({ type: 'tdStart', difficulty });
+    this.checkpoint = null;
+    this.gameOverSeen = null; this.showGameOver = false;
+    this.paused = false; this.speed = 1;
+    const td = this.sim.state.td, rd = this.renderer;
+    if (td && rd) {
+      // Look at the town from the side the zombies come from.
+      const W = this.sim.state.world.width;
+      const yaw = [-Math.PI / 2, Math.PI / 2, Math.PI, 0][td.spawnSide];
+      rd.rig.flyTo(new THREE.Vector3(0, 0.3, 0), W * 0.95, yaw, 1.5);
+    }
+    this.setTool('wall');
+    this.notify();
+  }
+
+  quitTd() { this.sim.dispatch({ type: 'tdQuit' }); this.setTool('select'); this.showGameOver = false; this.selection = null; this.notify(); }
+
+  /** Placement under the cursor for the active build tool. */
+  private tdTarget(clientX: number, clientY: number) {
+    const rd = this.renderer!, kind = this.tool as PieceKind;
+    const t = kind === 'wall' ? rd.pickTile(clientX, clientY) : rd.pickSurfaceTile(clientX, clientY);
+    if (!t) return null;
+    return { kind, x: t.x, z: t.z, why: this.sim.tdCanPlace(kind, t.x, t.z) };
+  }
+
+  private painting = false;
+  private lastPaint = '';
+  /** Pointer pressed on the map: with the wall tool this starts painting walls. */
+  pointerDown(clientX: number, clientY: number) {
+    if (this.tool !== 'wall' || !this.sim.state.td) return;
+    this.painting = true; this.lastPaint = '';
+    this.tdBuildAt(clientX, clientY, false);
+  }
+  pointerUp() { this.painting = false; }
+
+  private tdBuildAt(clientX: number, clientY: number, quiet: boolean): boolean {
+    const tg = this.tdTarget(clientX, clientY);
+    if (!tg) return false;
+    const k = `${tg.x},${tg.z}`;
+    if (k === this.lastPaint) return true;
+    this.lastPaint = k;
+    if (tg.why) {
+      const existing = this.sim.state.td?.pieces.find((p) => p.x === tg.x && p.z === tg.z);
+      if (existing && !quiet) { this.select({ kind: 'piece', id: existing.id }); return true; }
+      if (!quiet) this.showToast(tg.why, 'error');
+      return true;
+    }
+    this.dispatch({ type: 'tdBuild', kind: tg.kind, x: tg.x, z: tg.z });
+    if (tg.kind !== 'wall') {
+      const p = this.sim.state.td?.pieces.at(-1);
+      if (p) this.select({ kind: 'piece', id: p.id });
+    }
+    return true;
+  }
+
   bestScore(d: Difficulty): number { try { return Number(localStorage.getItem(`civsim.best.${d}`) ?? 0); } catch { return 0; } }
 
   /** Show what the active defence tool would do under the cursor. */
   hover(clientX: number, clientY: number) {
     const rd = this.renderer, g = this.sim.state.game;
     if (!rd) return;
+    if (isTdTool(this.tool)) {
+      const tg = this.sim.state.td && !this.sim.state.td.outcome ? this.tdTarget(clientX, clientY) : null;
+      rd.tdGhost = tg ? { kind: tg.kind, x: tg.x, z: tg.z, ok: !tg.why } : null;
+      if (this.painting && tg) this.tdBuildAt(clientX, clientY, true);
+      return;
+    }
     if (!g || g.outcome || this.tool === 'select' || this.tool === 'infect' || this.tool === 'zombie' || this.tool === 'fire') { rd.preview = null; return; }
     if (this.tool === 'trap' || this.tool === 'strike') {
       const t = rd.pickTile(clientX, clientY);
@@ -520,6 +634,7 @@ export class SimController {
       if (t) this.dispatch({ type: 'spawnZombies', pathogen: pid, count: 1, x: t.x, z: t.z });
       return;
     }
+    if (isTdTool(this.tool)) { if (this.tool !== 'wall') { this.lastPaint = ''; this.tdBuildAt(clientX, clientY, false); } return; }
     if (this.tool !== 'select' && this.tool !== 'infect' && this.tool !== 'zombie' && this.tool !== 'fire') { this.defenseClick(clientX, clientY); return; }
     if (this.tool === 'fire') {
       const b = this.renderer.pickBuilding(clientX, clientY);
@@ -535,6 +650,13 @@ export class SimController {
       if (r >= 0) this.select({ kind: 'resident', id: r }, dbl || this.follow);
       else this.select({ kind: 'zombie', id: -r - 1 }, dbl || this.follow);
       return;
+    }
+    const td = this.sim.state.td;
+    if (td) {
+      for (const t of [this.renderer.pickSurfaceTile(clientX, clientY), this.renderer.pickTile(clientX, clientY)]) {
+        const p = t && td.pieces.find((q) => q.x === t.x && q.z === t.z);
+        if (p) { this.select({ kind: 'piece', id: p.id }); return; }
+      }
     }
     const b = this.renderer.pickBuilding(clientX, clientY);
     if (b !== null) { this.select({ kind: 'building', id: b }); return; }

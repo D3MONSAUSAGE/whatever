@@ -319,6 +319,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
   const sight = conditions(ctx.state).sight;
   for (const zb of [...ctx.state.zombies]) {
     if (!ctx.state.zombies.includes(zb)) continue; // stopped earlier this tick
+    if (zb.td) continue; // tower-defence zombies are moved by stepTd
     zb.prevX = zb.x; zb.prevZ = zb.z;
     const T = pathogens[zb.pathogen].traits;
     const speed = WALK_SPEED * T.zombieSpeed * (zb.slowUntil !== undefined && zb.slowUntil > t ? 0.35 : 1);

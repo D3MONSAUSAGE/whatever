@@ -16,8 +16,9 @@ import { isHighlight, newStoryState, stepStories } from './events/stories';
 import { evacuate } from './agents/brain';
 import { buildingAt } from './agents/knowledge';
 import { applyGameCommand, isGameCommand, stepGame, type GameCommand } from './game/defense';
+import { applyTdCommand, canPlace, isTdCommand, previewPath, route, stepTd, type PieceKind, type TdCommand } from './game/td';
 
-export type Command = OutbreakCommand | WorldCommand | GameCommand;
+export type Command = OutbreakCommand | WorldCommand | GameCommand | TdCommand;
 const MAX_FEED = 250;
 
 const MAX_EVENTS = 400;
@@ -51,7 +52,7 @@ export class Simulation {
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
       pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
-      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null,
+      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null, td: null,
     };
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
@@ -74,6 +75,7 @@ export class Simulation {
     s.danger ??= [];
     s.buildingLog ??= {};
     s.game ??= null;
+    s.td ??= null;
     for (const r of s.residents) r.feats ??= { stopped: 0, held: 0, spread: 0 };
     for (const z of s.zombies) z.bites ??= 0;
     for (const p of s.pathogens) p.patientZero ??= null;
@@ -98,7 +100,8 @@ export class Simulation {
   /** Apply a god-mode command now (always between ticks) and record it. */
   dispatch(cmd: Command) {
     this.state.commandLog.push({ tick: this.state.tick, cmd });
-    if (isGameCommand(cmd)) applyGameCommand(this.ctx(), cmd);
+    if (isTdCommand(cmd)) applyTdCommand(this.ctx(), cmd);
+    else if (isGameCommand(cmd)) applyGameCommand(this.ctx(), cmd);
     else if (isWorldCommand(cmd)) applyWorldCommand(this.ctx(), cmd);
     else applyOutbreakCommand(this.ctx(), cmd);
   }
@@ -144,9 +147,19 @@ export class Simulation {
     }
     stepFires(ctx);
     stepGame(ctx);
+    stepTd(ctx);
     stepStories(ctx);
     sampleHistory(this.state);
     this.state.tick++;
+  }
+
+  /** Tower defence: why a piece can't be placed here (null = OK). */
+  tdCanPlace(kind: PieceKind, x: number, z: number): string | null { return canPlace(this.ctx(), kind, x, z); }
+  /** Tower defence: the route zombies will take, plus entrance and exit tiles (tile indices). */
+  tdRoute(): { path: { x: number; z: number }[]; spawns: number[]; exits: number[]; layout: number } | null {
+    if (!this.state.td) return null;
+    const r = route(this.ctx());
+    return { path: previewPath(this.ctx()), spawns: r.spawns, exits: r.exits, layout: this.state.td.layout };
   }
 
   /** Stable hash of the full state, for determinism tests. */

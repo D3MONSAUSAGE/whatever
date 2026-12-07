@@ -11,6 +11,7 @@ import { BuildingLabels } from './labels';
 import { WeatherFx } from './weatherFx';
 import { EffectsFx } from './fx';
 import { DefenseFx, type Preview } from './defenseFx';
+import { TdFx, type TdGhost } from './tdFx';
 import { powerUniform } from './glow';
 import { currentWeather, powerOut } from '../sim/events/weather';
 
@@ -36,6 +37,10 @@ export class WorldRenderer {
   weather = new WeatherFx();
   fx = new EffectsFx();
   defense = new DefenseFx();
+  td = new TdFx();
+  /** Tower-defence: selected piece id and the placement ghost under the cursor. */
+  selectedPiece: number | null = null;
+  tdGhost: TdGhost | null = null;
   /** Set by the controller: building to show a range ring for, and the tool preview under the cursor. */
   selectedBuilding: number | null = null;
   preview: Preview | null = null;
@@ -53,7 +58,7 @@ export class WorldRenderer {
     this.labels = new BuildingLabels(container);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.3, 1500);
     this.scene.fog = new THREE.Fog(0xcde6ff, 120, 420);
-    this.scene.add(this.staticGroup, this.residents.group, this.weather.group, this.fx.group, this.defense.group);
+    this.scene.add(this.staticGroup, this.residents.group, this.weather.group, this.fx.group, this.defense.group, this.td.group);
     window.addEventListener('resize', this.resize);
     this.resize();
   }
@@ -71,6 +76,7 @@ export class WorldRenderer {
     this.labels.reset();
     this.fx.reset();
     this.defense.reset();
+    this.td.reset();
     this.staticGroup.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -108,6 +114,7 @@ export class WorldRenderer {
     if (infectionView) this.renderer.toneMappingExposure *= 0.72; // dim the town so status colours pop
     const camDist = this.rig ? this.camera.position.distanceTo(this.rig.controls.target) : 60;
     this.residents.update(this.world, state.residents, state.zombies, state.pathogens, alpha, this.time, selected, { on: infectionView, camDist });
+    this.td.update(state, this.time, alpha, this.camera, (k) => this.residents.positions.get(k), this.selectedPiece, this.tdGhost);
     this.windowTimer -= dt;
     if (this.windowTimer <= 0 && this.buildings) { updateWindowLights(this.buildings, state.world); this.windowTimer = 0.5; }
     const fid = followOverride ?? (follow ? selected : null);
@@ -167,6 +174,19 @@ export class WorldRenderer {
     const hit = new THREE.Vector3();
     if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05), hit)) return null;
     const x = Math.floor(hit.x + this.world.width / 2), z = Math.floor(hit.z + this.world.height / 2);
+    if (x < 0 || z < 0 || x >= this.world.width || z >= this.world.height) return null;
+    return { x, z };
+  }
+
+  /** Tile under the cursor, landing on rooftops when the cursor is over a building. */
+  pickSurfaceTile(clientX: number, clientY: number): { x: number; z: number } | null {
+    if (!this.world || !this.buildings) return this.pickTile(clientX, clientY);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(this.ndc(clientX, clientY), this.camera);
+    const h = ray.intersectObject(this.buildings.group.children[0], false)[0];
+    if (!h) return this.pickTile(clientX, clientY);
+    const n = h.face ? h.face.normal : new THREE.Vector3(0, 1, 0);
+    const x = Math.floor(h.point.x - n.x * 0.05 + this.world.width / 2), z = Math.floor(h.point.z - n.z * 0.05 + this.world.height / 2);
     if (x < 0 || z < 0 || x >= this.world.width || z >= this.world.height) return null;
     return { x, z };
   }

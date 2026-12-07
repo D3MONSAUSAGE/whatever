@@ -193,3 +193,16 @@ Built on user request ahead of the Phase 2 roadmap order.
 - UI: 🛡 Defend button / B key, setup modal, HUD (wave timer, alive bar with goal marker, cure bar, tools), building defence section, game-over modal. God tools disabled during a game.
 - Render `render/defenseFx.ts`: rooftop riflemen with muzzle flashes + tracers, searchlight cones, spike traps, airstrike fireball + scorch, range rings and placement preview. Audio: gunshots, booms, wave siren, victory/defeat stings.
 - Tests: `defense.test.ts` (6). 33 passing.
+
+## 🧱 Classic Tower Defense (all map sizes)
+- `sim/game/td.ts`: deterministic state in `SimState.td`, `td*` commands, `stepTd` in `tick()`. Starting one ends Defend the Town and vice versa.
+  - Zombies enter on one map edge (west→east where the streets connect; any side, or any walkable ground, as fallback) and walk **streets only** to the far edge along a Dijkstra flow field (8-neighbour, no corner cutting, float64 distances). Each one that gets through costs lives (walker/runner 1, brute 2, boss 5).
+  - **Walls** (💰5) go on street tiles. `canPlace` refuses anything that would seal the route, trap a zombie, or block the entrance/exit, so walls can only lengthen the path. The route is a cache keyed by `td.layout` (never saved).
+  - **Towers** anywhere off water: on rooftops, gardens or streets (on a street they block like a wall). Rifleman, Flamethrower (burns everything in a short cone, sets on fire), Grenadier (lobbed splash, leads its target), Sniper (long range, big hits), Tesla coil (chains). Three levels each; sell for 60%.
+  - Waves: walkers; runners from wave 3; brutes from wave 4; a boss every 5 waves. HP grows quadratically. Clear bonus, early-send bonus, bounties. Easy 15 / Normal 20 / Hard 25 waves.
+  - Everyone is locked indoors for the game (teleported home, strong stay-home bias in the brain). Outbreak narration is muted during the game.
+- Render `render/tdFx.ts`: barricade walls, turrets that turn to their target (on roofs when built on a building), level pips, tracers, flame jets and burning zombies, grenade arcs and explosions, tesla bolts, HP bars, pulsing route dots, entrance/exit glow, placement ghost (green/red) and range ring.
+- Controller: build tools `wall` + 5 towers; wall tool drag-paints (left-drag no longer rotates while building); rooftop-aware tile picking; click a piece to inspect; route redrawn when the layout changes; best score per difficulty (`civsim.tdbest.*`). Audio: zaps, flame roars, leak blips.
+- UI: the 🛡 button opens a setup with two modes (Tower Defense / Defend the Town), difficulty, and **map size (Small/Medium/Large/Huge)** for both. TD HUD (money, lives, wave, countdown + "Send now +bonus", next-wave preview, build grid), piece inspector (stats with upgrade preview, kills, damage, upgrade/sell), game-over modal.
+- Balance (headless bot, no walls): easy won, normal lost on the last wave, hard lost by wave 10. Walls make it easier for a player who builds a maze.
+- Tests: `td.test.ts` (11). 44 passing.

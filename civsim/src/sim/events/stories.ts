@@ -66,6 +66,8 @@ export function stepStories(ctx: OutbreakCtx) {
   const carriers = st.residents.filter((r) => r.infection).length;
   const active = carriers > 0 || st.zombies.length > 0;
   if (!st.pathogens.length) return;
+  // Tower defence: zombies come in waves along the street; there's no "outbreak" to narrate.
+  if (st.td && !st.td.outcome) { s.outbreakActive = false; return; }
 
   if (active) s.outbreakActive = true;
   else if (s.outbreakActive) {

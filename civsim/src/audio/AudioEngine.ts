@@ -38,6 +38,9 @@ export interface AudioFrame {
   /** Defend mode: rooftop shots and airstrikes that happened since the last frame (world positions). */
   shots?: THREE.Vector3[];
   booms?: THREE.Vector3[];
+  /** Tower defence: tesla zaps and flamethrower bursts. */
+  zaps?: THREE.Vector3[];
+  flames?: THREE.Vector3[];
 }
 
 const MAX_VOICES = 28;
@@ -172,7 +175,9 @@ export class AudioEngine {
 
     // Defend mode: gunfire and airstrikes.
     for (const p of f.shots ?? []) { const sp = this.spatial(p, f.listener); if (sp.g > 0.03 && this.gate('shot', 0.07, now)) this.gunshot(now + Math.random() * 0.03, sp.pan, sp.g); }
-    for (const p of f.booms ?? []) { const sp = this.spatial(p, f.listener); this.boom(now + 0.05, sp.pan, Math.max(0.35, sp.g)); }
+    for (const p of f.booms ?? []) { const sp = this.spatial(p, f.listener); if (this.gate('boom', 0.08, now)) this.boom(now + 0.05, sp.pan, Math.max(0.35, sp.g)); }
+    for (const p of f.zaps ?? []) { const sp = this.spatial(p, f.listener); if (sp.g > 0.03 && this.gate('zap', 0.09, now)) this.zap(now, sp.pan, sp.g); }
+    for (const p of f.flames ?? []) { const sp = this.spatial(p, f.listener); if (sp.g > 0.03 && this.gate('flame', 0.12, now)) this.flame(now, sp.pan, sp.g); }
 
     // Fires: a roar at the nearest one, plus crackles.
     let fireG = 0, firePan = 0;
@@ -313,6 +318,7 @@ export class AudioEngine {
       if (/^🧟 Wave/.test(t)) { if (this.gate('wave', 2, now)) { this.siren(now, 0, 0.12); for (let i = 0; i < 4; i++) this.groan(now + 0.5 + i * 0.3, (Math.random() * 2 - 1) * 0.8, 0.16, false); } }
       else if (/^🏆/.test(t)) this.fanfare(now, true);
       else if (/^☠/.test(t)) this.fanfare(now, false);
+      else if (/^💔/.test(t)) { if (this.gate('leak', 0.4, now)) { this.blip(now, 330, 0.08, 0.2); this.blip(now + 0.15, 220, 0.08, 0.3); } }
       else if (this.gate('gamebtn', 0.2, now)) this.blip(now, 660, 0.05, 0.1);
       return;
     }
@@ -641,6 +647,24 @@ export class AudioEngine {
     bp.frequency.exponentialRampToValueAtTime(400, t + 1.4);
     this.noiseSrc(t, 1.5, bp);
     this.env(g.gain, t, gain * 2, 0.25, 1.4);
+  }
+
+  /** Tesla coil: a short buzzy crackle. */
+  private zap(t: number, pan: number, gain: number) {
+    const g = this.out(pan, t + 0.4); if (!g) return;
+    const bp = this.filter('bandpass', 2400, 2, g);
+    this.noiseSrc(t, 0.2, bp);
+    const o = this.osc('sawtooth', 110, t, 0.16, g);
+    o.frequency.setValueAtTime(110, t); o.frequency.linearRampToValueAtTime(70, t + 0.15);
+    this.env(g.gain, t, gain * 0.32, 0.004, 0.16);
+  }
+
+  /** Flamethrower: a soft breathy roar. */
+  private flame(t: number, pan: number, gain: number) {
+    const g = this.out(pan, t + 0.6); if (!g) return;
+    const lp = this.filter('lowpass', 900, 0.5, g);
+    this.noiseSrc(t, 0.4, lp);
+    this.env(g.gain, t, gain * 0.35, 0.04, 0.3);
   }
 
   private heartbeat(t: number, gain: number) {

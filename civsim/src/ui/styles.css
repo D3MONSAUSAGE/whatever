@@ -257,3 +257,28 @@ button.big { font-size: 15px; padding: 8px 16px; }
 .go-stats div { background: rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 4px; display: flex; flex-direction: column; }
 .go-stats b { font-size: 20px; } .go-stats span { font-size: 11px; opacity: 0.7; }
 .defend-toggle.active { background: rgba(106,168,255,0.3); }
+
+/* ---- classic tower defence ---- */
+.mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 30px 10px 0; }
+.mode-tabs button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; font-size: 15px; font-weight: 700; text-align: left; }
+.mode-tabs button span { font-size: 11.5px; font-weight: 400; opacity: 0.7; }
+.mode-tabs button.active { outline: 2px solid #ffd76a; background: rgba(255,215,106,0.16); }
+.size-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; }
+.tw-chip { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 7px; border-radius: 10px; background: rgba(255,255,255,0.08); font-size: 12px; }
+.td-hud .dgrid { grid-template-columns: 1fr 1fr 1fr; }
+.td-hud .dbtn { grid-template-columns: 1fr; grid-template-rows: auto auto auto; justify-items: center; text-align: center; padding: 6px 4px; }
+.td-hud .dbtn .ic { grid-row: auto; }
+.td-stats { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; margin: 4px 2px 8px; }
+.td-stats .bad { color: #ef5b5b; animation: pulse 0.8s infinite alternate; }
+.wave-box .send { float: right; margin-top: -2px; }
+.wave-preview { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.zt { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(255,255,255,0.08); }
+.zt-runner { background: rgba(176,58,46,0.35); } .zt-brute { background: rgba(120,120,120,0.35); } .zt-boss { background: rgba(160,60,160,0.5); font-weight: 700; }
+.td-tip { margin-top: 6px; }
+.piece-insp { width: 290px; }
+.piece-insp .lvl-pips span { color: #555; font-size: 16px; } .piece-insp .lvl-pips span.on { color: #ffd76a; }
+.pstats { margin: 8px 0; display: grid; gap: 3px; }
+.pstat { display: grid; grid-template-columns: 80px auto 1fr; gap: 6px; font-size: 12.5px; }
+.pstat i { color: #5ad17a; font-style: normal; }
+.diff-card.active, .dbtn.active, .mode-tabs button.active { color: #fff; }
+.check input { width: auto; flex: none; margin: 0; }

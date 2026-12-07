@@ -180,6 +180,7 @@ export function applyGameCommand(ctx: OutbreakCtx, cmd: GameCommand) {
       type: 'addPathogen', preset: threat,
       traits: { mutation: 0, aggression: cmd.difficulty === 'hard' ? 0.75 : cmd.difficulty === 'easy' ? 0.3 : 0.5, zombieSpeed: cmd.difficulty === 'hard' ? 0.95 : cmd.difficulty === 'easy' ? 0.7 : 0.8 },
     });
+    st.td = null;
     st.game = {
       difficulty: cmd.difficulty, threat, pathogen: st.pathogens.length - 1, startTick: st.tick, points: d.points, goal: d.goal,
       wave: 0, waves: d.waves, nextWaveTick: st.tick + Math.round(d.prep * TICKS_PER_HOUR), waveSide: ctx.rng.int(0, 3),

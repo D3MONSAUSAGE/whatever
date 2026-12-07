@@ -40,12 +40,12 @@ export function OutbreakPanel({ ctl, onClose }: { ctl: SimController; onClose: (
   const p = pid !== null ? st.pathogens[pid] : null;
   const send = (cmd: Command) => ctl.dispatch(cmd);
   const setTrait = (traits: Partial<PathogenTraits>) => p && send({ type: 'updatePathogen', id: p.id, traits });
-  if (st.game && !st.game.outcome) {
+  if ((st.game && !st.game.outcome) || (st.td && !st.td.outcome)) {
     return (
       <aside className="panel outbreak">
         <button className="close" onClick={onClose}>×</button>
         <div className="name">☣ Outbreak Lab</div>
-        <p className="muted">God powers are switched off while you defend the town. No cheating! Give up the game (or win it) to use the lab again.</p>
+        <p className="muted">God powers are switched off during a game. No cheating! Give up the game (or win it) to use the lab again.</p>
       </aside>
     );
   }

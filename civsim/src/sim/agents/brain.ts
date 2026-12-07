@@ -152,6 +152,12 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     }
   }
 
+  // ---- tower-defence lockdown: everyone stays home
+  const tdGame = ctx.state.td;
+  if (tdGame && !tdGame.outcome) {
+    for (const c of out) if (c.target !== r.homeId || c.action === 'leisure') { c.factors.push({ label: 'Lockdown: stay indoors', value: -6 }); c.score -= 6; }
+  }
+
   // ---- defend mode: a fortified home is the safest place, and someone has to man the roof
   const game = ctx.state.game;
   if (game && !game.outcome && (ctx.state.zombies.length || game.wave > 0)) {

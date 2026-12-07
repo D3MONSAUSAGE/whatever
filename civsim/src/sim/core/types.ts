@@ -156,6 +156,8 @@ export interface Zombie {
   goal?: { x: number; z: number } | null;
   /** Tick until which the zombie is slowed (spike traps). */
   slowUntil?: number;
+  /** Classic tower-defence zombie: type, max HP and burning (flamethrowers). */
+  td?: { type: import('../game/td').ZType; maxHp: number; burn: number; burnUntil: number };
 }
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
@@ -271,6 +273,8 @@ export interface SimState {
   buildingLog: Record<number, SimEvent[]>;
   /** Defend-the-town game in progress (null in sandbox mode). */
   game: import('../game/defense').GameState | null;
+  /** Classic tower-defence game in progress (null otherwise). */
+  td: import('../game/td').TdState | null;
 }
 
 export interface DangerSpot { x: number; z: number; tick: number }

@@ -6,6 +6,8 @@ import {
   type Ability, type Difficulty,
 } from '../sim/game/defense';
 import { townName } from '../sim/events/stories';
+import { TdSetupBody } from './TdPanel';
+import { PRESETS } from './WorldControls';
 
 const dur = (ticks: number) => {
   const m = Math.max(0, Math.round((ticks / TICKS_PER_HOUR) * 60));
@@ -13,15 +15,22 @@ const dur = (ticks: number) => {
 };
 
 /** Pick a difficulty and start. */
-export function DefenseSetup({ ctl, onClose }: { ctl: SimController; onClose: () => void }) {
+export function DefenseSetup({ ctl, onClose, initialMode = 'td' }: { ctl: SimController; onClose: () => void; initialMode?: 'town' | 'td' }) {
+  const [mode, setMode] = useState<'town' | 'td'>(initialMode);
   const [diff, setDiff] = useState<Difficulty>('normal');
+  const cfg = ctl.sim.state.config;
+  const [preset, setPreset] = useState(() => PRESETS.findIndex((p) => p.size === cfg.size && p.pop === cfg.population));
   const [threat, setThreat] = useState<'zombie' | 'rage'>('zombie');
   const [fresh, setFresh] = useState(false);
   return (
     <div className="modal-back" onClick={onClose}>
       <div className="panel modal defense-setup" onClick={(e) => e.stopPropagation()}>
         <button className="close" onClick={onClose}>×</button>
-        <div className="name">🛡 Defend the Town</div>
+        <div className="mode-tabs">
+          <button className={mode === 'td' ? 'active' : ''} onClick={() => setMode('td')}>🧱 Tower Defense<span>Stop them crossing the map</span></button>
+          <button className={mode === 'town' ? 'active' : ''} onClick={() => setMode('town')}>🛡 Defend the Town<span>Turn homes into fortresses</span></button>
+        </div>
+        {mode === 'td' ? <TdSetupBody ctl={ctl} onClose={onClose} /> : <>
         <p className="muted">Zombies march on {townName(ctl.sim.state.config.seed)} in waves. Turn people's homes into fortresses, lay traps in the streets, and keep the town alive until the army arrives.</p>
         <ul className="how">
           <li><b>🏠 Fortify buildings.</b> Level 1 boards them up. Level 2 sends someone who lives there up on the roof with a rifle. Level 3 is a sniper nest with a searchlight.</li>
@@ -50,12 +59,20 @@ export function DefenseSetup({ ctl, onClose }: { ctl: SimController; onClose: ()
           <button className={threat === 'zombie' ? 'primary' : ''} onClick={() => setThreat('zombie')}>🧟 Classic zombies</button>
           <button className={threat === 'rage' ? 'primary' : ''} onClick={() => setThreat('rage')}>😡 Rage (fast)</button>
         </div>
+        <h4>Map size</h4>
+        <div className="size-cards">
+          <button className={`diff-card ${preset < 0 ? 'active' : ''}`} onClick={() => setPreset(-1)} title="Keep this town's size and population"><b>This town</b><span>{cfg.size}×{cfg.size}</span><span>{cfg.population} people</span></button>
+          {PRESETS.map((p, i) => (
+            <button key={p.label} className={`diff-card ${preset === i ? 'active' : ''}`} onClick={() => setPreset(i)} title={p.hint}><b>{p.label}</b><span>{p.size}×{p.size}</span><span>{p.pop} people</span></button>
+          ))}
+        </div>
         <label className="check"><input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} /> Play on a brand-new random town</label>
         <div className="row gap end">
           <button onClick={onClose}>Cancel</button>
-          <button className="primary big" onClick={() => { ctl.startDefense(diff, threat, fresh); onClose(); }}>Start defending ▶</button>
+          <button className="primary big" onClick={() => { ctl.startDefense(diff, threat, fresh, preset >= 0 ? { size: PRESETS[preset].size, population: PRESETS[preset].pop } : undefined); onClose(); }}>Start defending ▶</button>
         </div>
         <div className="muted small">Starting resets this town to morning of day 1. You can undo it from the pop-up.</div>
+        </>}
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { SimController } from '../app/SimController';
 
 const SIZES = [80, 96, 112, 128, 144, 160];
-const PRESETS = [
+export const PRESETS = [
   { label: 'Small', size: 80, pop: 40, hint: 'A village' },
   { label: 'Medium', size: 96, pop: 80, hint: 'A small town' },
   { label: 'Large', size: 128, pop: 180, hint: 'A busy town' },
