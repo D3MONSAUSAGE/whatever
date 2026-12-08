@@ -21,7 +21,9 @@ export function ZombieInspector({ ctl, zombie }: { ctl: SimController; zombie: Z
   const p = st.pathogens[zb.pathogen];
   const prey = zb.targetId !== null ? st.residents[zb.targetId] : null;
   const siege = zb.siegeId !== null ? st.world.buildings[zb.siegeId] : null;
-  const doing = prey ? <>Hunting <a onClick={() => ctl.select({ kind: 'resident', id: prey.id })}>{prey.firstName} {prey.lastName}</a></>
+  const indoors = zb.insideId != null ? st.world.buildings[zb.insideId] : null;
+  const doing = indoors ? <>Loose inside <a onClick={() => ctl.select({ kind: 'building', id: indoors.id })}>{indoors.name}</a>{indoors.occupants.length ? `, after the ${indoors.occupants.length} ${indoors.occupants.length === 1 ? 'person' : 'people'} still in there` : ''}</>
+    : prey ? <>Hunting <a onClick={() => ctl.select({ kind: 'resident', id: prey.id })}>{prey.firstName} {prey.lastName}</a></>
     : siege ? <>Clawing at the door of <a onClick={() => ctl.select({ kind: 'building', id: siege.id })}>{siege.name}</a></>
     : <>Shambling around near {nearestName(ctl, zb.x, zb.z)}</>;
   const family = was ? was.relationships.filter((r) => r.kind !== 'coworker').slice(0, 6) : [];

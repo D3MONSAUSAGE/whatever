@@ -285,7 +285,7 @@ function useAbility(ctx: OutbreakCtx, ab: Ability, bid?: number, x?: number, z?:
     case 'strike': {
       let n = 0;
       for (const zb of [...st.zombies]) {
-        if (Math.hypot(zb.x - x!, zb.z - z!) <= STRIKE_RADIUS) { killZombie(ctx, zb); n++; }
+        if (zb.insideId == null && Math.hypot(zb.x - x!, zb.z - z!) <= STRIKE_RADIUS) { killZombie(ctx, zb); n++; }
       }
       for (const r of st.residents) if (isAlive(r) && r.state !== 'inside' && Math.hypot(r.x - x!, r.z - z!) < STRIKE_RADIUS + 3) { r.needs.fear = 100; r.nextDecisionTick = st.tick; }
       g.stats.kills += n; st.story.totals.stopped += n; g.points += n * BOUNTY; g.stats.earned += n * BOUNTY;
@@ -349,7 +349,7 @@ export function stepGame(ctx: OutbreakCtx) {
       const sx = s.x + 0.5, sz = s.z + 0.5;
       const rad = trapRadius(s.level);
       for (const zb of [...st.zombies]) {
-        if (Math.hypot(zb.x - sx, zb.z - sz) > rad) continue;
+        if (zb.insideId != null || Math.hypot(zb.x - sx, zb.z - sz) > rad) continue;
         zb.slowUntil = t + 15;
         if (t % 30 === s.id % 30 && hurt(ctx, zb, 1)) s.kills++;
       }
@@ -362,6 +362,7 @@ export function stepGame(ctx: OutbreakCtx) {
     const range = roofRange(s.level) * (s.level >= 3 ? 1 : 0.5 + 0.5 * sight);
     let best: Zombie | null = null, bd = Infinity;
     for (const zb of st.zombies) {
+      if (zb.insideId != null) continue;
       const dd = Math.hypot(zb.x - s.x, zb.z - s.z);
       if (dd <= range && dd < bd) { bd = dd; best = zb; }
     }

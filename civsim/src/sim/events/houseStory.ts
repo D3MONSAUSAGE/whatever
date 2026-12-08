@@ -51,6 +51,18 @@ function familyName(st: SimState, b: Building): string | null {
 function meal(h: number) { return h < 10.5 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; }
 
 /** One sentence about what a person inside is up to. */
+/** What someone is doing while a zombie is loose in the same building. */
+function trapped(st: SimState, b: Building, r: Resident, seed: number): StoryLine {
+  const n = r.firstName;
+  const leaving = r.targetBuilding !== null && r.targetBuilding !== b.id;
+  if (r.infection && r.infection.since > st.tick - TICKS_PER_HOUR) return { text: `${n} has been bitten and is pressing a towel to the wound.`, tone: 'danger', who: [r.id] };
+  if (leaving) return { text: pick([`${n} is running for the front door.`, `${n} is scrambling out of a window.`, `${n} is shoving past the furniture to get out.`], seed), tone: 'danger', who: [r.id] };
+  if (r.ageGroup === 'child') return { text: pick([`${n} is hiding under a bed, trying not to cry.`, `${n} is locked in the bathroom, shaking.`, `${n} is curled up in a wardrobe.`], seed), tone: 'danger', who: [r.id] };
+  if (r.ageGroup === 'adult' && (r.traits.bravery > 0.55 || r.occupation === 'Police Officer' || r.occupation === 'Firefighter' || r.armed))
+    return { text: pick([`${n} has grabbed a frying pan and is facing it down.`, `${n} is holding a chair between themselves and it.`, `${n} is yelling at everyone to get behind them.`], seed), tone: 'danger', who: [r.id] };
+  return { text: pick([`${n} is screaming.`, `${n} has barricaded themselves in a bedroom.`, `${n} is backed into a corner of the kitchen.`, `${n} is frozen in the hallway.`], seed), tone: 'danger', who: [r.id] };
+}
+
 function describe(st: SimState, b: Building, r: Resident, seed: number, dark: boolean): StoryLine {
   const h = hourOfDay(st.tick);
   const who = [r.id];
@@ -143,6 +155,17 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
       tone: 'danger', who: was ? [was.id] : [],
     });
   }
+  // A zombie loose indoors: someone turned in here.
+  const loose = st.zombies.filter((z) => z.insideId === b.id);
+  const livingHere = b.occupants.some((id) => { const r = st.residents[id]; return r && r.condition !== 'dead' && r.condition !== 'zombie'; });
+  for (const z of loose) {
+    const was = z.fromResident !== null ? st.residents[z.fromResident] : null;
+    const who = was ? `${was.firstName} ${was.lastName} has turned into a zombie in here${was.homeId === b.id ? ', in their own home' : ''}` : 'A zombie is loose in here';
+    lines.push({
+      text: `🧟 ${who}.${livingHere ? ' Everyone is screaming and trying to get away from it.' : ' It shuffles from room to room, looking for someone. Nobody is left inside.'}`,
+      tone: 'danger', who: was ? [was.id] : [],
+    });
+  }
   const br = st.breaches[b.id];
   if (br) {
     const ago = st.tick - br.tick;
@@ -154,7 +177,9 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
 
   // Who's inside.
   const inside = b.occupants.map((id) => st.residents[id]).filter((r) => r && r.condition !== 'dead' && r.condition !== 'zombie');
-  if (!inside.length) {
+  if (!inside.length && loose.length) {
+    // Already said: the zombie has the place to itself.
+  } else if (!inside.length) {
     const left = home ? st.residents.filter((r) => r.homeId === b.id) : [];
     if (home && left.length && left.every((r) => r.condition === 'dead' || r.condition === 'zombie')) lines.push({ text: 'The house is silent. Nobody who lived here is left.', tone: 'sad', who: [] });
     else lines.push({ text: home ? `Nobody's home${night ? ', and the lights are off' : ''}.` : b.hours && !(h >= b.hours[0] && h < b.hours[1]) ? 'Closed for the night. The lights are off.' : 'Nobody is here right now.', tone: 'calm', who: [] });
@@ -165,9 +190,10 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
       lines.push({ text: `${inside.length} people inside${staff && guests ? `: ${staff} working, ${guests} ${b.kind === 'hospital' ? 'patients and visitors' : b.kind === 'school' ? 'others' : 'customers'}` : ''}.`, tone: 'calm', who: [] });
     }
     const shown = inside.slice(0, 7);
-    for (const r of shown) lines.push(describe(st, b, r, r.id * 7 + hourSeed, dark));
+    const minute = Math.floor(st.tick / (TICKS_PER_HOUR / 6));
+    for (const r of shown) lines.push(loose.length ? trapped(st, b, r, r.id * 7 + minute) : describe(st, b, r, r.id * 7 + hourSeed, dark));
     if (inside.length > shown.length) lines.push({ text: `…and ${inside.length - shown.length} more.`, tone: 'calm', who: inside.slice(shown.length).map((r) => r.id) });
-    lines.push(...feelings(st, inside, hourSeed + b.id));
+    if (!loose.length) lines.push(...feelings(st, inside, hourSeed + b.id));
   }
   if (home && b.resources.food < 5) lines.push({ text: b.resources.food <= 0 ? 'The fridge is empty.' : 'The fridge is almost empty.', tone: 'warn', who: [] });
 
@@ -178,6 +204,7 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
       if (r.homeId !== b.id || b.occupants.includes(r.id)) continue;
       const n = r.firstName;
       if (r.condition === 'dead') away.push({ text: `${n}'s chair sits empty.`, tone: 'sad', who: [r.id] });
+      else if (r.condition === 'zombie' && loose.some((z) => z.fromResident === r.id)) continue;
       else if (r.condition === 'zombie') away.push({ text: `Nobody talks about what happened to ${n}.`, tone: 'sad', who: [r.id] });
       else if (r.state === 'inside' && r.insideId !== null) {
         const at = st.world.buildings[r.insideId];
@@ -190,7 +217,7 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
   const lost = home && st.residents.some((r) => r.homeId === b.id && (r.condition === 'dead' || r.condition === 'zombie'));
   const sick = inside.some((r) => r.condition === 'sick');
   const scared = inside.some((r) => r.needs.fear > 50);
-  const [mood, moodTone]: [string, Tone] = burning ? ['On fire', 'danger'] : besiegers.length ? ['Under siege', 'danger']
+  const [mood, moodTone]: [string, Tone] = loose.length ? [livingHere ? 'A zombie is inside!' : 'Zombie inside', 'danger'] : burning ? ['On fire', 'danger'] : besiegers.length ? ['Under siege', 'danger']
     : br && st.tick - br.tick < TICKS_PER_HOUR * 2 ? ['Broken into', 'danger'] : inside.some((r) => r.action === 'barricade') ? ['Bracing for trouble', 'warn'] : scared ? ['Frightened', 'warn'] : sick ? ['Sickbed', 'warn']
     : lost ? ['Grieving', 'sad'] : !inside.length ? ['Empty', 'calm'] : night && inside.every((r) => r.action === 'sleep') ? ['Asleep', 'calm'] : ['Peaceful', 'calm'];
 

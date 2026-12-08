@@ -206,11 +206,19 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
   }
   if (fear > 0.15) {
     let shelterAt = r.insideId !== null ? world.buildings[r.insideId] : home;
-    if (isBurning(ctx.state, shelterAt.id)) shelterAt = safeBuilding(ctx, r, { x: shelterAt.door.x, z: shelterAt.door.z }) ?? shelterAt;
-    push('shelter', shelterAt.id, [{ label: 'Fear', value: fear * 1.6 }, ...(r.insideId !== null ? [{ label: 'Already indoors', value: 0.2 }] : [])]);
+    const unsafe = (b: typeof shelterAt) => isBurning(ctx.state, b.id) || zombieInside(ctx.state, b.id);
+    const loose = r.insideId !== null && zombieInside(ctx.state, r.insideId);
+    if (unsafe(shelterAt)) {
+      const alt = safeBuilding(ctx, r, { x: shelterAt.door.x, z: shelterAt.door.z });
+      shelterAt = alt && !unsafe(alt) ? alt : shelterAt;
+    }
+    push('shelter', shelterAt.id, [
+      { label: 'Fear', value: fear * 1.6 },
+      ...(loose ? [{ label: 'A zombie is loose in here!', value: 1.2 }] : r.insideId !== null ? [{ label: 'Already indoors', value: 0.2 }] : []),
+    ]);
   }
   // Board up the building they're hiding in.
-  if (r.insideId !== null && r.state === 'inside' && r.ageGroup !== 'child' && r.condition !== 'sick' && fear > 0.25) {
+  if (r.insideId !== null && r.state === 'inside' && r.ageGroup !== 'child' && r.condition !== 'sick' && fear > 0.25 && !zombieInside(ctx.state, r.insideId)) {
     const b = world.buildings[r.insideId];
     const lvl = b.barricade ?? 0;
     const cap = barricadeCap(b);
@@ -338,7 +346,7 @@ function walkTo(ctx: BrainCtx, r: Resident, gx: number, gz: number): boolean {
 function safeBuilding(ctx: BrainCtx, r: Resident, threat: { x: number; z: number }): Building | null {
   let best: Building | null = null, bs = Infinity;
   for (const b of ctx.state.world.buildings) {
-    if (!b.accessible) continue;
+    if (!b.accessible || zombieInside(ctx.state, b.id)) continue;
     const dx = b.door.x + 0.5, dz = b.door.z + 0.5;
     const me = Math.hypot(dx - r.x, dz - r.z);
     if (me > 30) continue;
@@ -498,4 +506,9 @@ export function stepResident(ctx: BrainCtx, r: Resident) {
     if (t && walkTo(ctx, r, t.x, t.z)) r.targetTile = t;
     else r.activityUntil = ctx.state.tick + 60;
   }
+}
+
+/** A zombie is loose inside this building (someone turned in there). */
+export function zombieInside(st: { zombies: { insideId?: number | null }[] }, buildingId: number): boolean {
+  return st.zombies.some((z) => z.insideId === buildingId);
 }

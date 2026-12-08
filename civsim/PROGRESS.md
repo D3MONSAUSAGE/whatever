@@ -206,3 +206,9 @@ Built on user request ahead of the Phase 2 roadmap order.
 - UI: the 🛡 button opens a setup with two modes (Tower Defense / Defend the Town), difficulty, and **map size (Small/Medium/Large/Huge)** for both. TD HUD (money, lives, wave, countdown + "Send now +bonus", next-wave preview, build grid), piece inspector (stats with upgrade preview, kills, damage, upgrade/sell), game-over modal.
 - Balance (headless bot, no walls): easy won, normal lost on the last wave, hard lost by wave 10. Walls make it easier for a player who builds a maze.
 - Tests: `td.test.ts` (11). 44 passing.
+
+## 🏠 Turning indoors
+- Someone who turns inside a building now stays inside as a zombie (`Zombie.insideId`) instead of appearing at the front door. `stepZombieInside` (outbreak.ts): it lunges at once, then every ~1–2 min; bites, near-misses, and the bravest adult may fight it (`resolveFight`). People inside take a moment to get out (waking, kids slower) and run to another building (brain: "A zombie is loose in here!", no barricading, refuges skip such buildings). Once nobody is left for 20 min it stumbles out into the street.
+- Indoor zombies are hidden in the renderer, unseen by passers-by, and out of reach of rooftop shooters, traps and airstrikes.
+- House story: "🧟 X has turned into a zombie in here, in their own home", each person's reaction (hiding in a wardrobe, running for the door, bitten, facing it with a frying pan), mood "A zombie is inside!". All events land in the building's "Recently here" log. Zombie inspector shows "Loose inside …".
+- Tests: `indoors.test.ts` (3). 47 passing.

@@ -217,6 +217,7 @@ export class ResidentMeshes {
         view.on ? STATUS_COLORS[statusOf(r)] : null);
     }
     for (const zb of zombies) {
+      if (zb.insideId != null) continue; // indoors, like the people in there
       const x = zb.prevX + (zb.x - zb.prevX) * alpha, z = zb.prevZ + (zb.z - zb.prevZ) * alpha;
       const stride = zb.stride - Math.hypot(zb.x - x, zb.z - z);
       const p = pathogens[zb.pathogen];

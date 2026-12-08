@@ -158,6 +158,10 @@ export interface Zombie {
   slowUntil?: number;
   /** Classic tower-defence zombie: type, max HP and burning (flamethrowers). */
   td?: { type: import('../game/td').ZType; maxHp: number; burn: number; burnUntil: number };
+  /** Turned indoors and still in there (building id): not on the street until it gets out. */
+  insideId?: number | null;
+  /** Last tick it had someone to go after indoors (it wanders out after a while alone). */
+  insideSince?: number;
 }
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }

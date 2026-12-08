@@ -132,6 +132,7 @@ function newZombie(ctx: OutbreakCtx, pid: number, x: number, z: number, appearan
 function turn(ctx: OutbreakCtx, r: Resident, p: Pathogen) {
   const inside = r.insideId !== null && r.state === 'inside' ? ctx.state.world.buildings[r.insideId] : null;
   removeFromBuilding(ctx, r);
+  const others = inside ? inside.occupants.length : 0;
   if (inside) { r.x = inside.door.x + 0.5; r.z = inside.door.z + 0.5; }
   r.prevX = r.x; r.prevZ = r.z;
   r.condition = 'zombie';
@@ -140,13 +141,64 @@ function turn(ctx: OutbreakCtx, r: Resident, p: Pathogen) {
   p.stats.turned++;
   const zb = newZombie(ctx, p.id, r.x, r.z, r.appearance, r.id);
   r.memories.push({ tick: ctx.state.tick, text: `Turned into a zombie (${p.name})`, importance: 1 });
-  ctx.log('outbreak', `${name(r)} turned into a zombie${inside ? ` inside ${inside.name}` : ''}!`, [r.id]);
+  if (inside) {
+    // It happens indoors: the zombie stays in there with whoever is still inside.
+    zb.insideId = inside.id; zb.insideSince = ctx.state.tick;
+    zb.biteReadyTick = ctx.state.tick + 1; // it goes for whoever is closest straight away
+    noteDanger(ctx.state, inside.door.x + 0.5, inside.door.z + 0.5);
+    const cx = inside.x + inside.w / 2, cz = inside.z + inside.d / 2;
+    ctx.log('outbreak', `${name(r)} turned into a zombie inside ${inside.name}!${others ? ` ${others} ${others === 1 ? 'other person is' : 'others are'} in there.` : ''}`, [r.id], cx, cz);
+  } else ctx.log('outbreak', `${name(r)} turned into a zombie!`, [r.id]);
   onLost(ctx, r, 'turned', p.name, p.stats.turned === 1);
   grieve(ctx, r, 'turned into a zombie');
   if (inside && inside.occupants.length) {
     panicBuilding(ctx, inside, `Saw ${r.firstName} turn into a zombie at ${inside.name}`);
-    const victims = inside.occupants.map((id) => ctx.state.residents[id]).filter((o) => susceptible(o, p.id));
-    if (victims.length && ctx.rng.chance(0.15 + p.traits.aggression * 0.3)) infect(ctx, ctx.rng.pick(victims), p.id, `Bitten by ${r.firstName} at ${inside.name}`, { zombie: zb });
+    // Getting out takes a moment: waking up, finding the kids, getting to the door.
+    for (const oid of inside.occupants) {
+      const o = ctx.state.residents[oid];
+      o.nextDecisionTick = ctx.state.tick + ctx.rng.int(6, 30) + (o.action === 'sleep' ? 20 : 0) + (o.ageGroup === 'child' ? 10 : 0);
+    }
+  }
+}
+
+/**
+ * A zombie loose inside a building: it goes after whoever is in there. People
+ * scream, run for the door, or the bravest fight it. Once there's nobody left
+ * to go after it stumbles out into the street.
+ */
+function stepZombieInside(ctx: OutbreakCtx, zb: Zombie, b: Building) {
+  const st = ctx.state, t = st.tick;
+  const cx = b.x + b.w / 2, cz = b.z + b.d / 2;
+  const was = zb.fromResident !== null ? st.residents[zb.fromResident] : null;
+  const who = was ? `the zombie that was ${was.firstName}` : 'the zombie';
+  const Who = who[0].toUpperCase() + who.slice(1);
+  const prey = b.occupants.map((id) => st.residents[id]).filter((o) => o && isAlive(o));
+  if (prey.length) zb.insideSince = t;
+  else if (t - (zb.insideSince ?? t) > TICKS_PER_HOUR / 3) {
+    zb.insideId = null; zb.insideSince = undefined;
+    zb.x = zb.prevX = b.door.x + 0.5; zb.z = zb.prevZ = b.door.z + 0.5;
+    zb.path = []; zb.pathIndex = 0; zb.nextThink = t;
+    ctx.log('outbreak', `${Who} stumbles out of ${b.name} into the street`, [], cx, cz);
+    return;
+  }
+  if (!prey.length || t < zb.biteReadyTick) return;
+  zb.biteReadyTick = t + 10 + ctx.rng.int(0, 12);
+  const T = st.pathogens[zb.pathogen].traits;
+  for (const o of prey) { o.needs.fear = 100; o.lastScareTick = t; }
+  // Someone brave tries to stop it.
+  const fighter = prey.filter((o) => o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || o.traits.bravery > 0.55))
+    .sort((a, c) => (isTrained(c) ? 1 : 0) + c.traits.bravery - ((isTrained(a) ? 1 : 0) + a.traits.bravery) || a.id - c.id)[0];
+  if (fighter && ctx.rng.chance(0.4)) {
+    ctx.log('outbreak', `${name(fighter)} fights ${who} inside ${b.name}`, [fighter.id], cx, cz);
+    resolveFight(ctx, fighter, zb);
+    return;
+  }
+  const victim = ctx.rng.pick(prey);
+  if (susceptible(victim, zb.pathogen) && ctx.rng.chance(0.3 + T.aggression * 0.4)) {
+    infect(ctx, victim, zb.pathogen, `Bitten by ${who} inside ${b.name}`, { zombie: zb });
+    ctx.log('outbreak', `${Who} bites ${victim.firstName} ${victim.lastName} inside ${b.name}!`, [victim.id], cx, cz);
+  } else if (ctx.rng.chance(0.5)) {
+    ctx.log('outbreak', `${Who} lunges at ${victim.firstName} inside ${b.name}. ${victim.firstName} gets away.`, [victim.id], cx, cz);
   }
 }
 
@@ -177,6 +229,7 @@ export function perceive(ctx: OutbreakCtx, buckets: Buckets) {
   const see = SEE_RADIUS * conditions(ctx.state).sight; // fog, storms and blackouts hide zombies
   const note = ctx.state.tick % 30 === 0;
   for (const zb of ctx.state.zombies) {
+    if (zb.insideId != null) continue; // indoors: only the people in there know (stepZombieInside)
     const seenBy = buckets.near(residents, zb.x, zb.z, see);
     for (const r of seenBy) {
       const d = Math.hypot(r.x - zb.x, r.z - zb.z);
@@ -320,6 +373,7 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
   for (const zb of [...ctx.state.zombies]) {
     if (!ctx.state.zombies.includes(zb)) continue; // stopped earlier this tick
     if (zb.td) continue; // tower-defence zombies are moved by stepTd
+    if (zb.insideId !== undefined && zb.insideId !== null) { zb.prevX = zb.x; zb.prevZ = zb.z; stepZombieInside(ctx, zb, world.buildings[zb.insideId]); continue; }
     zb.prevX = zb.x; zb.prevZ = zb.z;
     const T = pathogens[zb.pathogen].traits;
     const speed = WALK_SPEED * T.zombieSpeed * (zb.slowUntil !== undefined && zb.slowUntil > t ? 0.35 : 1);
