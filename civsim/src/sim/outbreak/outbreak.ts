@@ -9,6 +9,7 @@ import { PRESETS, TRAIT_RANGES, clampTraits } from './pathogens';
 import { onInfected, onLost, onStopped } from '../events/stories';
 import { conditions } from '../events/weather';
 import { noteDanger } from '../agents/knowledge';
+import { growStat, s01 } from '../agents/stats';
 
 export interface Threat { x: number; z: number; d: number; zombieId: number }
 
@@ -103,6 +104,7 @@ function grieve(ctx: OutbreakCtx, r: Resident, what: string) {
     if (rel.kind === 'coworker' && rel.affinity < 0.4) continue;
     o.needs.fear = Math.min(100, o.needs.fear + 25 + rel.affinity * 20);
     o.memories.push({ tick: ctx.state.tick, text: `Heard that ${rel.kind === 'coworker' ? 'coworker ' : ''}${r.firstName} ${what}`, importance: 0.8 + rel.affinity * 0.2 });
+    if (rel.kind !== 'coworker' && rel.kind !== 'friend') growStat(ctx, o, 'nerve', -4, `lost ${r.firstName}`);
   }
 }
 
@@ -186,8 +188,8 @@ function stepZombieInside(ctx: OutbreakCtx, zb: Zombie, b: Building) {
   const T = st.pathogens[zb.pathogen].traits;
   for (const o of prey) { o.needs.fear = 100; o.lastScareTick = t; }
   // Someone brave tries to stop it.
-  const fighter = prey.filter((o) => o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || o.traits.bravery > 0.55))
-    .sort((a, c) => (isTrained(c) ? 1 : 0) + c.traits.bravery - ((isTrained(a) ? 1 : 0) + a.traits.bravery) || a.id - c.id)[0];
+  const fighter = prey.filter((o) => o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || s01(o, 'valor') > 0.55))
+    .sort((a, c) => (isTrained(c) ? 1 : 0) + s01(c, 'valor') - ((isTrained(a) ? 1 : 0) + s01(a, 'valor')) || a.id - c.id)[0];
   if (fighter && ctx.rng.chance(0.4)) {
     ctx.log('outbreak', `${name(fighter)} fights ${who} inside ${b.name}`, [fighter.id], cx, cz);
     resolveFight(ctx, fighter, zb);
@@ -210,6 +212,7 @@ function recover(ctx: OutbreakCtx, r: Resident, p: Pathogen | null, silent = fal
   if (p) { p.stats.recovered++; ctx.state.story.totals.recoveries++; }
   if (!silent && p) {
     r.memories.push({ tick: ctx.state.tick, text: `Recovered from ${p.name}`, importance: 0.7 });
+    growStat(ctx, r, 'nerve', 3, `survived ${p.name}`);
     if (p.stats.recovered <= 12) ctx.log('outbreak', `${name(r)} recovered from ${p.name}`, [r.id]);
   }
 }
@@ -230,9 +233,10 @@ export function perceive(ctx: OutbreakCtx, buckets: Buckets) {
   const note = ctx.state.tick % 30 === 0;
   for (const zb of ctx.state.zombies) {
     if (zb.insideId != null) continue; // indoors: only the people in there know (stepZombieInside)
-    const seenBy = buckets.near(residents, zb.x, zb.z, see);
+    const seenBy = buckets.near(residents, zb.x, zb.z, see * 1.2);
     for (const r of seenBy) {
       const d = Math.hypot(r.x - zb.x, r.z - zb.z);
+      if (d > see * (0.8 + s01(r, 'wits') * 0.4)) continue;
       const cur = ctx.threats.get(r.id);
       if (!cur || d < cur.d) ctx.threats.set(r.id, { x: zb.x, z: zb.z, d, zombieId: zb.id });
     }
@@ -436,11 +440,12 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         if (atDoor && b.occupants.length && ctx.rng.chance((0.00012 + T.aggression * 0.0004) * (STURDINESS[b.kind] ?? 0.8) * (1 - boards / 100 * 0.85))) {
           // The bravest adult inside tries to hold the door.
           const defender = b.occupants.map((id) => residents[id])
-            .filter((o) => isAlive(o) && o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || o.traits.bravery > 0.5))
-            .sort((a, c) => (isTrained(c) ? 1 : 0) + c.traits.bravery - ((isTrained(a) ? 1 : 0) + a.traits.bravery) || a.id - c.id)[0];
+            .filter((o) => isAlive(o) && o.ageGroup === 'adult' && o.condition !== 'sick' && (isTrained(o) || s01(o, 'valor') > 0.5))
+            .sort((a, c) => (isTrained(c) ? 1 : 0) + s01(c, 'valor') - ((isTrained(a) ? 1 : 0) + s01(a, 'valor')) || a.id - c.id)[0];
           if (defender) {
             ctx.log('outbreak', `${name(defender)} holds the door at ${b.name} against a zombie`, [defender.id]);
             defender.feats.held++;
+            growStat(ctx, defender, 'valor', 3, `held the door at ${b.name}`);
             resolveFight(ctx, defender, zb);
             if (!ctx.state.zombies.includes(zb)) continue;
           }
@@ -476,7 +481,7 @@ function nearestBuildingName(ctx: OutbreakCtx, x: number, z: number): string {
 /** Brave residents can stop a zombie (resolved here so both sides stay consistent). */
 export function resolveFight(ctx: OutbreakCtx, r: Resident, zb: Zombie) {
   const trained = isTrained(r);
-  const win = 0.25 + r.traits.bravery * 0.3 + (trained ? 0.3 : 0);
+  const win = 0.12 + s01(r, 'valor') * 0.25 + s01(r, 'physical') * 0.3 + (trained ? 0.25 : 0);
   if (ctx.rng.chance(win)) {
     removeZombie(ctx, zb);
     const victim = zb.fromResident !== null ? ctx.state.residents[zb.fromResident] : null;
@@ -484,6 +489,8 @@ export function resolveFight(ctx: OutbreakCtx, r: Resident, zb: Zombie) {
     r.memories.push({ tick: ctx.state.tick, text: `Stopped a zombie${victim ? ` that used to be ${victim.firstName}` : ''}`, importance: 1 });
     ctx.log('outbreak', `${name(r)} stopped a zombie${victim ? ` (formerly ${victim.firstName} ${victim.lastName})` : ''}`, [r.id]);
     onStopped(ctx, r);
+    growStat(ctx, r, 'valor', 5, 'stopped a zombie');
+    growStat(ctx, r, 'nerve', 3, 'stared one down and won');
     r.fightTarget = null;
     r.nextDecisionTick = ctx.state.tick;
   } else if (ctx.rng.chance(0.12 + ctx.state.pathogens[zb.pathogen].traits.aggression * 0.2)) {

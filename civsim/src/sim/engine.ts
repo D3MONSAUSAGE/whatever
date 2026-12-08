@@ -1,3 +1,5 @@
+import { baseStats } from './agents/stats';
+import { stepKnocks } from './agents/brain';
 import { seedRng, Rng, hashString } from './core/rng';
 import type { SimConfig, SimEvent, SimState } from './core/types';
 import { generateWorld } from './world/generate';
@@ -52,8 +54,9 @@ export class Simulation {
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
       pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
-      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null, td: null,
+      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null, td: null, knocks: [],
     };
+    for (const r of residents) r.stats = baseStats(r);
     const sim = new Simulation(state);
     sim.log('world', `${world.buildings.length} buildings and ${residents.length} residents in a town generated from seed "${config.seed}"`, []);
     return sim;
@@ -76,6 +79,8 @@ export class Simulation {
     s.buildingLog ??= {};
     s.game ??= null;
     s.td ??= null;
+    s.knocks ??= [];
+    for (const r of s.residents) r.stats ??= baseStats(r);
     for (const r of s.residents) r.feats ??= { stopped: 0, held: 0, spread: 0 };
     for (const z of s.zombies) z.bites ??= 0;
     for (const p of s.pathogens) p.patientZero ??= null;
@@ -138,6 +143,7 @@ export class Simulation {
     const { residents } = this.state;
     this.buckets.build(residents);
     perceive(ctx, this.buckets);
+    if (this.state.knocks.length) stepKnocks(ctx);
     for (const r of residents) stepResident(ctx, r);
     if (this.state.zombies.length) { this.buckets.build(residents); stepZombies(ctx, this.buckets); }
     if (this.state.pathogens.length) {

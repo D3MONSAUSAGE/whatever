@@ -166,6 +166,9 @@ export interface Zombie {
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
 
+export interface KnockVoice { id: number; open: boolean; why: string }
+export interface Knock { resident: number; building: number; start: number; decideAt: number; open: boolean; voices: KnockVoice[] }
+
 export interface Resident {
   id: number;
   firstName: string;
@@ -178,6 +181,14 @@ export interface Resident {
   occupation: string;
   shift: [number, number] | null;
   traits: { bravery: number; sociability: number; diligence: number; empathy: number; curiosity: number };
+  /** Character stats 0–100 (cooperation, valor, physical, wits, nerve); see agents/stats.ts. */
+  stats?: import('../agents/stats').Stats;
+  /** Recent stat changes and why. */
+  growth?: import('../agents/stats').Growth[];
+  /** Frozen in terror until this tick. */
+  frozenUntil?: number;
+  /** Turned away at this building's door; won't try it again until then. */
+  refused?: { building: number; until: number } | null;
   needs: { health: number; hunger: number; energy: number; fear: number; social: number };
   relationships: Relationship[];
   inventory: { item: string; qty: number }[];
@@ -275,6 +286,8 @@ export interface SimState {
   danger: DangerSpot[];
   /** Recent happenings per building (building id → newest last), for the building story. */
   buildingLog: Record<number, SimEvent[]>;
+  /** Someone being chased is banging on a door; the people inside are deciding. */
+  knocks: Knock[];
   /** Defend-the-town game in progress (null in sandbox mode). */
   game: import('../game/defense').GameState | null;
   /** Classic tower-defence game in progress (null otherwise). */

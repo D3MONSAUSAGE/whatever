@@ -1,3 +1,5 @@
+import { STAT_IDS, STAT_INFO, personality, stat } from '../sim/agents/stats';
+import type { Resident } from '../sim/core/types';
 import type { SimController } from '../app/SimController';
 import { describeAction } from '../sim/agents/brain';
 import { formatClock } from '../sim/core/clock';
@@ -18,13 +20,43 @@ function Bar({ label, value, invert = false }: { label: string; value: number; i
   );
 }
 
+function CharacterSheet({ r }: { r: Resident }) {
+  const knocking = r.growth ?? [];
+  return (
+    <div className="charsheet">
+      <h4>Character <span className="muted small">· {personality(r)}</span></h4>
+      {STAT_IDS.map((k) => {
+        const base = r.stats?.[k] ?? 0, now = Math.round(stat(r, k));
+        const info = STAT_INFO[k];
+        const recent = knocking.filter((g) => g.stat === k).slice(-1)[0];
+        return (
+          <div key={k} className="cs-row" title={`${info.desc}${k === 'physical' && now < base ? ` (${base} when healthy and rested)` : ''}`}>
+            <span className="cs-l">{info.icon} {info.name}</span>
+            <div className="track"><div className="fill" style={{ width: `${now}%`, background: info.color }} /></div>
+            <span className="num">{now}{recent && <i className={recent.delta > 0 ? 'up' : 'down'}>{recent.delta > 0 ? '▲' : '▼'}</i>}</span>
+          </div>
+        );
+      })}
+      {knocking.length > 0 && (
+        <div className="cs-growth">
+          {knocking.slice(-3).reverse().map((g, i) => (
+            <div key={i} className={g.delta > 0 ? 'up' : 'down'}>{STAT_INFO[g.stat].icon} {g.delta > 0 ? '+' : ''}{g.delta} {STAT_INFO[g.stat].name.toLowerCase()}: {g.reason}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ResidentInspector({ ctl, id }: { ctl: SimController; id: number }) {
   const st = ctl.sim.state;
   const r = st.residents[id];
   if (!r) return null;
   if (r.condition === 'zombie') return <ZombieInspector ctl={ctl} zombie={st.zombies.find((z) => z.fromResident === r.id) ?? null} />;
   const b = st.world.buildings;
-  const where = r.state === 'inside' && r.insideId !== null ? `Inside ${b[r.insideId].name}` : r.state === 'walking' ? (r.targetBuilding !== null ? `Walking to ${b[r.targetBuilding].name}` : 'Walking to the park') : 'Outdoors';
+  const knock = st.knocks.find((k) => k.resident === r.id);
+  const frozen = (r.frozenUntil ?? -1) > st.tick;
+  const where = knock ? `Banging on the door of ${b[knock.building].name}` : frozen ? 'Frozen in terror' : r.state === 'inside' && r.insideId !== null ? `Inside ${b[r.insideId].name}` : r.state === 'walking' ? (r.targetBuilding !== null ? `Walking to ${b[r.targetBuilding].name}` : 'Walking to the park') : 'Outdoors';
   const d = r.lastDecision;
   return (
     <aside className="panel inspector">
@@ -44,6 +76,8 @@ export function ResidentInspector({ ctl, id }: { ctl: SimController; id: number 
         {r.condition !== 'dead' && <button className={ctl.follow ? 'primary' : ''} onClick={() => ctl.setFollow(!ctl.follow)}>{ctl.follow ? '◉ Following' : '◎ Follow'}</button>}
         {r.shift && <span className="chip">Shift {r.shift[0]}:00–{r.shift[1]}:00</span>}
       </div>
+
+      <CharacterSheet r={r} />
 
       <h4>Health status</h4>
       <div className="now">

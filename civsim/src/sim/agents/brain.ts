@@ -9,6 +9,8 @@ import { conditions } from '../events/weather';
 import { isBurning } from '../events/fires';
 import { dangerAt } from './knowledge';
 import { isAlive } from '../outbreak/outbreak';
+import { growStat, s01 } from './stats';
+import type { Knock, KnockVoice } from '../core/types';
 
 export type BrainCtx = OutbreakCtx;
 
@@ -251,14 +253,15 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     push('flee', safe?.id ?? null, [
       { label: `Zombie ${threat.d.toFixed(1)} tiles away`, value: ((7 - threat.d) / 7) * 2.2 },
       { label: 'Fear', value: fear * 0.6 },
-      { label: 'Bravery', value: -r.traits.bravery * 0.5 },
+      { label: 'Valor', value: -s01(r, 'valor') * 0.5 },
     ]);
     const trained = r.occupation === 'Police Officer' || r.occupation === 'Firefighter';
-    if (r.ageGroup === 'adult' && threat.d < 5 && (trained || r.traits.bravery > 0.55) && r.condition !== 'sick') {
+    if (r.ageGroup === 'adult' && threat.d < 5 && (trained || s01(r, 'valor') > 0.55) && r.condition !== 'sick') {
       push('fight', null, [
-        { label: 'Bravery', value: r.traits.bravery * 1.4 },
+        { label: 'Valor', value: s01(r, 'valor') * 1.4 },
+        { label: 'Physical', value: (s01(r, 'physical') - 0.5) * 0.6 },
         ...(trained ? [{ label: `Trained (${r.occupation})`, value: 0.8 }] : []),
-        { label: 'Fear', value: -fear * 1.1 },
+        { label: 'Fear', value: -fear * 1.1 * (1.3 - s01(r, 'nerve') * 0.6) },
       ]);
     }
   }
@@ -347,6 +350,7 @@ function safeBuilding(ctx: BrainCtx, r: Resident, threat: { x: number; z: number
   let best: Building | null = null, bs = Infinity;
   for (const b of ctx.state.world.buildings) {
     if (!b.accessible || zombieInside(ctx.state, b.id)) continue;
+    if (r.refused && r.refused.building === b.id && r.refused.until > ctx.state.tick) continue;
     const dx = b.door.x + 0.5, dz = b.door.z + 0.5;
     const me = Math.hypot(dx - r.x, dz - r.z);
     if (me > 30) continue;
@@ -405,7 +409,7 @@ function decide(ctx: BrainCtx, r: Resident) {
 
 function move(ctx: BrainCtx, r: Resident) {
   let budget = WALK_SPEED * (r.ageGroup === 'elder' ? 0.75 : r.ageGroup === 'child' ? 0.95 : 1) * (r.needs.energy < 20 ? 0.8 : 1)
-    * (r.running ? (r.ageGroup === 'elder' ? 1.3 : 1.75) : 1) * (r.condition === 'sick' ? 0.75 : 1);
+    * (r.running ? (r.ageGroup === 'elder' ? 1.3 : 1.75) * (0.85 + s01(r, 'physical') * 0.3) : 1) * (r.condition === 'sick' ? 0.75 : 1);
   while (budget > 0 && r.pathIndex < r.path.length) {
     const wp = r.path[r.pathIndex];
     const last = r.pathIndex === r.path.length - 1;
@@ -422,7 +426,11 @@ function move(ctx: BrainCtx, r: Resident) {
     if (r.action === 'fetchKids' && r.targetBuilding !== null) { pickUpKids(ctx, r, ctx.state.world.buildings[r.targetBuilding]); return; }
     if (r.targetBuilding !== null && r.action !== 'leisure' && isBurning(ctx.state, r.targetBuilding)) {
       r.state = 'outside'; r.nextDecisionTick = ctx.state.tick; // can't go in: it's on fire
-    } else if (r.targetBuilding !== null && r.action !== 'leisure') enterBuilding(ctx, r, ctx.state.world.buildings[r.targetBuilding]);
+    } else if (r.targetBuilding !== null && r.action !== 'leisure') {
+      const b = ctx.state.world.buildings[r.targetBuilding];
+      if (needsToKnock(ctx, r, b)) startKnock(ctx, r, b);
+      else enterBuilding(ctx, r, b);
+    }
     else { r.state = 'outside'; r.activityUntil = ctx.state.tick + 40 + ctx.rng.int(0, 120); }
   }
 }
@@ -495,7 +503,20 @@ export function stepResident(ctx: BrainCtx, r: Resident) {
   r.prevX = r.x; r.prevZ = r.z;
   if (r.condition === 'dead' || r.condition === 'zombie') return;
   updateNeeds(ctx, r);
+  const t = ctx.state.tick;
+  if (ctx.state.knocks.some((k) => k.resident === r.id)) { r.needs.fear = 100; r.running = false; return; } // at the door, waiting
   const th = ctx.threats.get(r.id);
+  // Seeing a zombie up close: low nerve can mean freezing on the spot (once per scare).
+  if (th && th.d < 6 && r.state !== 'inside' && r.action !== 'fight' && (r.frozenUntil ?? -1e9) < t - TICKS_PER_HOUR) {
+    const froze = ctx.rng.chance((1 - s01(r, 'nerve')) * 0.45);
+    r.frozenUntil = froze ? t + 6 + ctx.rng.int(0, 10) : t;
+    if (froze) {
+      ctx.log('panic', `${r.firstName} ${r.lastName} freezes in terror at the sight of a zombie`, [r.id]);
+      r.memories.push({ tick: t, text: 'Froze in terror when a zombie came at me', importance: 0.8 });
+      growStat(ctx, r, 'nerve', 2, 'froze once, won\'t again');
+    }
+  }
+  if ((r.frozenUntil ?? -1) > t) { r.running = false; return; }
   if (th && th.d < 5 && r.action !== 'flee' && r.action !== 'fight' && (r.lastDecision?.tick ?? -99) < ctx.state.tick - 10) r.nextDecisionTick = ctx.state.tick;
   if (ctx.state.tick >= r.nextDecisionTick) decide(ctx, r);
   if (r.action === 'fight' && r.fightTarget !== null) { fightStep(ctx, r); return; }
@@ -511,4 +532,115 @@ export function stepResident(ctx: BrainCtx, r: Resident) {
 /** A zombie is loose inside this building (someone turned in there). */
 export function zombieInside(st: { zombies: { insideId?: number | null }[] }, buildingId: number): boolean {
   return st.zombies.some((z) => z.insideId === buildingId);
+}
+
+// ------------------------------------------------------------------ the door dilemma
+
+const FAMILY = new Set(['spouse', 'parent', 'child', 'sibling']);
+
+/** Someone being chased reaching a building with people inside has to knock. */
+function needsToKnock(ctx: BrainCtx, r: Resident, b: Building): boolean {
+  const th = ctx.threats.get(r.id);
+  if (!th || th.d > 7) return false;
+  if (zombieInside(ctx.state, b.id)) return false;
+  return b.occupants.some((id) => { const o = ctx.state.residents[id]; return o && o !== r && isAlive(o); });
+}
+
+function startKnock(ctx: BrainCtx, r: Resident, b: Building) {
+  const st = ctx.state, t = st.tick;
+  const door = { x: b.door.x + 0.5, z: b.door.z + 0.5 };
+  r.x = door.x; r.z = door.z; r.path = []; r.pathIndex = 0; r.running = false; r.state = 'outside';
+  let zNear = Infinity;
+  for (const z of st.zombies) if (z.insideId == null && !z.td) zNear = Math.min(zNear, Math.hypot(z.x - door.x, z.z - door.z));
+  const bitten = !!r.infection && !!st.pathogens[r.infection.pathogen]?.traits.zombify;
+  const n = r.firstName;
+  let tally = 0, family = false;
+  const voices: (KnockVoice & { w: number })[] = [];
+  for (const id of b.occupants) {
+    const o = st.residents[id];
+    if (!o || o === r || !isAlive(o)) continue;
+    const rel = o.relationships.find((x) => x.id === r.id);
+    const fam = (rel && FAMILY.has(rel.kind)) || o.homeId === r.homeId;
+    // Most people want to help; low cooperation or frayed nerves push the other way.
+    let sc = 0.55 + (s01(o, 'cooperation') - 0.5) * 2.6 + (s01(o, 'nerve') - 0.5) * 1.2 + ctx.rng.range(-0.4, 0.4);
+    if (fam) sc += 4; else if (rel) sc += rel.affinity * 1.5;
+    if (zNear < 2.5) sc -= 0.6;
+    if (bitten) sc -= 1.2;
+    if ((b.barricade ?? 0) > 50) sc -= 0.4;
+    const open = sc > 0;
+    const why = open
+      ? fam ? `It's ${n}! Open the door!` : rel ? `That's ${n}, I know them. Let them in!` : s01(o, 'cooperation') > 0.65 ? `We can't leave ${n} out there!` : 'Quick, let them in!'
+      : bitten ? `${n} has been bitten! Keep it shut!` : zNear < 2.5 ? "It's right behind them, it'll get in too!" : !rel ? "We don't even know them!" : 'Keep the door shut!';
+    const w = (o.ageGroup === 'child' ? 0.3 : 1) * (0.6 + s01(o, 'valor') * 0.6 + s01(o, 'wits') * 0.3) * Math.min(1.5, Math.abs(sc) + 0.3);
+    tally += open ? w : -w;
+    if (fam && open) family = true;
+    voices.push({ id: o.id, open, why, w });
+  }
+  voices.sort((a, c) => c.w - a.w || a.id - c.id);
+  const open = tally > 0;
+  const split = voices.some((v) => v.open) && voices.some((v) => !v.open);
+  const knock: Knock = {
+    resident: r.id, building: b.id, start: t, open,
+    decideAt: t + (family ? 2 : 4) + (split ? 8 : 0) + ctx.rng.int(0, 5),
+    voices: voices.slice(0, 4).map(({ id, open: o, why }) => ({ id, open: o, why })),
+  };
+  st.knocks.push(knock);
+  ctx.log('door', `🚪 ${r.firstName} ${r.lastName} bangs on the door of ${b.name}, begging to be let in`, [r.id], b.x + b.w / 2, b.z + b.d / 2);
+}
+
+/** Doors opening (or not) once the people inside have argued it out. */
+export function stepKnocks(ctx: BrainCtx) {
+  const st = ctx.state, t = st.tick;
+  for (const k of [...st.knocks]) {
+    const r = st.residents[k.resident], b = st.world.buildings[k.building];
+    const done = () => st.knocks.splice(st.knocks.indexOf(k), 1);
+    if (!r || !isAlive(r)) { done(); continue; }
+    if (t < k.decideAt) continue;
+    done();
+    const cx = b.x + b.w / 2, cz = b.z + b.d / 2;
+    const who = (id: number) => { const o = st.residents[id]; return `${o.firstName} ${o.lastName}`; };
+    const openers = k.voices.filter((v) => v.open), refusers = k.voices.filter((v) => !v.open);
+    const inside = b.occupants.map((id) => st.residents[id]).filter((o) => o && isAlive(o));
+    if (k.open && inside.length) {
+      const lead = openers[0] ? st.residents[openers[0].id] : inside[0];
+      ctx.log('door', `🚪 ${who(lead.id)} opens the door of ${b.name} and pulls ${r.firstName} inside${refusers.length ? `, even though ${st.residents[refusers[0].id].firstName} wanted it shut` : ''}`, [lead.id, r.id], cx, cz);
+      enterBuilding(ctx, r, b);
+      r.action = 'shelter'; r.targetBuilding = b.id; r.nextDecisionTick = t + 30;
+      r.refused = null;
+      const lr = r.relationships.find((x) => x.id === lead.id);
+      const family = r.homeId === lead.homeId || (!!lr && FAMILY.has(lr.kind));
+      r.memories.push({ tick: t, text: `${lead.firstName} opened the door of ${b.name} for me`, importance: 0.95 });
+      lead.memories.push({ tick: t, text: `Opened the door for ${r.firstName} with a zombie right behind them`, importance: 0.9 });
+      if (!family) {
+        growStat(ctx, lead, 'cooperation', 3, `opened the door for ${r.firstName}`);
+        growStat(ctx, r, 'cooperation', 4, lr ? `${lead.firstName} opened the door to save them` : 'strangers opened the door to save them');
+        const rel = r.relationships.find((x) => x.id === lead.id);
+        if (rel) rel.affinity = Math.min(1, rel.affinity + 0.3); else r.relationships.push({ id: lead.id, kind: 'friend', affinity: 0.7 });
+      }
+      // A zombie right on their heels can force its way in.
+      const zb = st.zombies.find((z) => z.insideId == null && !z.td && Math.hypot(z.x - (b.door.x + 0.5), z.z - (b.door.z + 0.5)) < 1.4);
+      if (zb && ctx.rng.chance(0.4)) {
+        zb.insideId = b.id; zb.insideSince = t; zb.biteReadyTick = t + 3; zb.targetId = null; zb.siegeId = null; zb.path = [];
+        for (const o of b.occupants.map((id) => st.residents[id])) if (o && isAlive(o)) { o.needs.fear = 100; o.lastScareTick = t; o.nextDecisionTick = t + ctx.rng.int(4, 20); }
+        ctx.log('outbreak', `🧟 A zombie forces its way into ${b.name} behind ${r.firstName}!`, [r.id], cx, cz);
+      }
+    } else {
+      const lead = refusers[0] ? st.residents[refusers[0].id] : null;
+      const pleader = openers[0] ? st.residents[openers[0].id] : null;
+      ctx.log('door', lead
+        ? `🚪 ${who(lead.id)} keeps the door of ${b.name} shut on ${r.firstName}${pleader ? `, while ${pleader.firstName} begs them to open it` : ''}. ${r.firstName} has to keep running.`
+        : `🚪 Nobody at ${b.name} opens the door. ${r.firstName} has to keep running.`, lead ? [lead.id, r.id] : [r.id], cx, cz);
+      r.refused = { building: b.id, until: t + TICKS_PER_HOUR };
+      r.action = 'flee'; r.running = true; r.nextDecisionTick = t;
+      r.memories.push({ tick: t, text: `The people in ${b.name} wouldn't open the door for me`, importance: 0.95 });
+      growStat(ctx, r, 'cooperation', -4, `turned away at ${b.name}`);
+      for (const v of refusers) {
+        const o = st.residents[v.id];
+        o.memories.push({ tick: t, text: `Kept the door shut on ${r.firstName} with a zombie outside`, importance: 0.85 });
+        const rel = r.relationships.find((x) => x.id === o.id);
+        if (rel) rel.affinity = Math.max(-1, rel.affinity - 0.4);
+      }
+      if (pleader) pleader.memories.push({ tick: t, text: `Begged them to open the door for ${r.firstName}, but they wouldn't`, importance: 0.8 });
+    }
+  }
 }

@@ -166,6 +166,17 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
       tone: 'danger', who: was ? [was.id] : [],
     });
   }
+  // Someone being chased is at the door; the people inside are arguing about it.
+  const knocks = (st.knocks ?? []).filter((k) => k.building === b.id);
+  for (const k of knocks) {
+    const r = st.residents[k.resident];
+    const near = st.zombies.some((z) => z.insideId == null && Math.hypot(z.x - (b.door.x + 0.5), z.z - (b.door.z + 0.5)) < 4);
+    lines.push({ text: `🚪 ${r.firstName} ${r.lastName} is pounding on the door, begging to be let in!${near ? ' A zombie is right behind them.' : ''}`, tone: 'danger', who: [r.id] });
+    for (const v of k.voices.slice(0, 3)) {
+      const o = st.residents[v.id];
+      lines.push({ text: `${o.firstName} ${v.open ? 'wants to open it' : 'is holding the door shut'}: “${v.why}”`, tone: v.open ? 'warn' : 'danger', who: [o.id] });
+    }
+  }
   const br = st.breaches[b.id];
   if (br) {
     const ago = st.tick - br.tick;
@@ -217,7 +228,7 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
   const lost = home && st.residents.some((r) => r.homeId === b.id && (r.condition === 'dead' || r.condition === 'zombie'));
   const sick = inside.some((r) => r.condition === 'sick');
   const scared = inside.some((r) => r.needs.fear > 50);
-  const [mood, moodTone]: [string, Tone] = loose.length ? [livingHere ? 'A zombie is inside!' : 'Zombie inside', 'danger'] : burning ? ['On fire', 'danger'] : besiegers.length ? ['Under siege', 'danger']
+  const [mood, moodTone]: [string, Tone] = knocks.length ? ['Someone at the door!', 'danger'] : loose.length ? [livingHere ? 'A zombie is inside!' : 'Zombie inside', 'danger'] : burning ? ['On fire', 'danger'] : besiegers.length ? ['Under siege', 'danger']
     : br && st.tick - br.tick < TICKS_PER_HOUR * 2 ? ['Broken into', 'danger'] : inside.some((r) => r.action === 'barricade') ? ['Bracing for trouble', 'warn'] : scared ? ['Frightened', 'warn'] : sick ? ['Sickbed', 'warn']
     : lost ? ['Grieving', 'sad'] : !inside.length ? ['Empty', 'calm'] : night && inside.every((r) => r.action === 'sleep') ? ['Asleep', 'calm'] : ['Peaceful', 'calm'];
 
