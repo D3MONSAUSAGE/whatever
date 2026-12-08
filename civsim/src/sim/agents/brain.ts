@@ -1,4 +1,5 @@
 import { hourOfDay, inHours } from '../core/clock';
+import { baseFood } from '../world/generate';
 import { TICKS_PER_HOUR, WALK_SPEED } from '../core/constants';
 import { Tile } from '../core/types';
 import type { ActionId, Building, DecisionFactor, Resident, ScoredAction } from '../core/types';
@@ -111,6 +112,7 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     if (!target && home.resources.food > 0) { target = home; f.push({ label: 'Food at home', value: 0.1 }); }
     if (!target) f.push({ label: 'Nowhere to eat', value: -2 });
     if (r.needs.hunger < 20) f.push({ label: 'Not hungry', value: -0.5 });
+    if (r.needs.hunger >= STARVING) f.push({ label: 'Starving', value: 0.8 });
     push('eat', target?.id ?? null, f);
   }
   // Shop for groceries
@@ -123,6 +125,7 @@ export function scoreActions(ctx: BrainCtx, r: Resident): ScoredAction[] {
     if (r.ageGroup === 'child') f.push({ label: 'Too young', value: -2 });
     if (!market) f.push({ label: 'Supermarket closed', value: -2 });
     // During an outbreak someone still has to fetch food: braver people make the supply run.
+    if (r.needs.hunger >= STARVING && home.resources.food <= 0 && r.ageGroup !== 'child') f.push({ label: 'Starving at home', value: 0.9 });
     if (r.needs.fear > 15 && home.resources.food < 5 && r.ageGroup !== 'child') f.push({ label: 'Family needs food', value: 0.6 + r.traits.bravery * 0.8 });
     push('shop', market?.id ?? null, f);
   }
@@ -458,16 +461,29 @@ function pickUpKids(ctx: BrainCtx, r: Resident, b: Building) {
   ctx.log('family', `${r.firstName} ${r.lastName} picks up ${names} from ${b.name} and heads home`, [r.id, ...kids.map((k) => k.id)]);
 }
 
+const STARVING = 85;
+
 function updateNeeds(ctx: BrainCtx, r: Resident) {
   const n = r.needs;
   const inside = r.state === 'inside' ? ctx.state.world.buildings[r.insideId!] : null;
   const asleep = r.action === 'sleep' && inside?.id === r.homeId;
+  const wasHungry = n.hunger >= STARVING;
   n.hunger = clamp(n.hunger + (asleep ? 2 : 5) * PER_HOUR);
-  if (r.condition !== 'sick') n.health = clamp(n.health + (asleep ? 6 : 3) * PER_HOUR);
-  n.energy = clamp(n.energy + (asleep ? 13 : r.state === 'walking' ? -6 : -4) * PER_HOUR);
+  const starving = n.hunger >= STARVING;
+  // An empty stomach stops you healing, then slowly wears you down (never below 15 on its own).
+  if (starving) { if (n.health > 15) n.health = Math.max(15, n.health - 3 * PER_HOUR); }
+  else if (r.condition !== 'sick') n.health = clamp(n.health + (asleep ? 6 : 3) * PER_HOUR);
+  n.energy = clamp(n.energy + ((asleep ? 13 : r.state === 'walking' ? -6 : -4) - (starving ? 3 : 0)) * PER_HOUR);
+  if (starving && !wasHungry) {
+    const home = ctx.state.world.buildings[r.homeId];
+    // Only worth a line in the log when it's a real shortage, not a late dinner.
+    if (home.resources.food <= 0 && r.ageGroup !== 'child') ctx.log('hunger', `${r.firstName} ${r.lastName} is going hungry — there is no food left at ${home.name}`, [r.id]);
+    r.memories.push({ tick: ctx.state.tick, text: 'Went hungry', importance: 0.6 });
+  }
   const company = inside ? inside.occupants.length > 1 : r.action === 'leisure';
   n.social = clamp(n.social + (company && !asleep ? 8 : -3) * PER_HOUR);
   if (r.action === 'eat' && inside && inside.id === r.targetBuilding) {
+    if (inside.resources.food <= 0 && n.hunger > 25) { r.nextDecisionTick = ctx.state.tick; return; } // the cupboard is bare
     if (n.hunger > 5) {
       n.hunger = clamp(n.hunger - 120 * PER_HOUR);
       if (n.hunger <= 5) r.nextDecisionTick = ctx.state.tick; // meal finished → reconsider now
@@ -642,5 +658,21 @@ export function stepKnocks(ctx: BrainCtx) {
       }
       if (pleader) pleader.memories.push({ tick: t, text: `Begged them to open the door for ${r.firstName}, but they wouldn't`, importance: 0.8 });
     }
+  }
+}
+
+/** 05:00 every day: delivery trucks restock food places, unless zombies are prowling at the door. */
+export function stepDeliveries(ctx: BrainCtx) {
+  const { state } = ctx;
+  for (const b of state.world.buildings) {
+    const cap = baseFood(b.kind);
+    if (b.kind === 'house' || b.kind === 'apartment' || cap < 100 || b.resources.food >= cap) continue;
+    if (isBurning(state, b.id)) continue;
+    const dx = b.door.x + 0.5, dz = b.door.z + 0.5;
+    if (state.zombies.some((z) => z.insideId == null && Math.hypot(z.x - dx, z.z - dz) < 14)) {
+      ctx.log('hunger', `No delivery reached ${b.name} today — the driver saw zombies at the door and turned back`, [], dx, dz);
+      continue;
+    }
+    b.resources.food = Math.min(cap, b.resources.food + Math.ceil(cap * 0.5));
   }
 }

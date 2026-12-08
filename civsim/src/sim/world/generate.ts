@@ -34,6 +34,9 @@ const BASE: Record<BuildingKind, { cap: number; hours: [number, number] | null; 
   office: { cap: 60, hours: [8, 18], food: 20, med: 5, sup: 20 },
 };
 
+/** The food a building is stocked with when the town is built (and restocked toward by deliveries). */
+export function baseFood(kind: BuildingKind): number { return BASE[kind].food; }
+
 export function generateWorld(seed: string, size: number, rng: Rng): World {
   const W = size, H = size;
   const tiles = new Array<number>(W * H).fill(Tile.Grass);

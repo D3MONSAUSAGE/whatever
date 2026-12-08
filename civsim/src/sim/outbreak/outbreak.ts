@@ -396,13 +396,16 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
       } else {
         zb.targetId = null; target = null;
         // Drawn to occupied buildings nearby (noise, light, smell).
+        // Easy pickings first: boarded-up doors look less inviting than open ones.
         let siege: Building | null = null, sd = Infinity;
         for (const b of world.buildings) {
           if (!b.occupants.length) continue;
+          if (zb.ignore && zb.ignore.building === b.id && zb.ignore.until > t) continue;
           const d = Math.hypot(b.door.x + 0.5 - zb.x, b.door.z + 0.5 - zb.z);
-          if (d < sense * 1.3 && d < sd) { sd = d; siege = b; }
+          const score = d + ((b.barricade ?? 0) / 100) * sense * 0.6;
+          if (d < sense * 1.3 && score < sd) { sd = score; siege = b; }
         }
-        if (siege && zb.siegeId !== siege.id) { zb.siegeId = siege.id; zb.goal = null; setPath(ctx, zb, siege.door.x, siege.door.z); }
+        if (siege && zb.siegeId !== siege.id) { zb.siegeId = siege.id; zb.siegeUntil = null; zb.goal = null; setPath(ctx, zb, siege.door.x, siege.door.z); }
         else if (!siege && zb.goal) {
           // Wave zombies march on the town centre until they find someone.
           if (Math.hypot(zb.goal.x - zb.x, zb.goal.z - zb.z) < 4) zb.goal = null;
@@ -410,8 +413,8 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         } else if (!siege && (zb.pathIndex >= zb.path.length || zb.siegeId !== null)) {
           zb.siegeId = null;
           for (let i = 0; i < 6; i++) {
-            const gx = Math.floor(zb.x) + ctx.rng.int(-9, 9), gz = Math.floor(zb.z) + ctx.rng.int(-9, 9);
-            if (ctx.nav.walkable(gx, gz)) { setPath(ctx, zb, gx, gz, 900); break; }
+            const gx = Math.floor(zb.x) + ctx.rng.int(-14, 14), gz = Math.floor(zb.z) + ctx.rng.int(-14, 14);
+            if (ctx.nav.walkable(gx, gz)) { setPath(ctx, zb, gx, gz, 1500); break; }
           }
         }
       }
@@ -437,6 +440,19 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
         const boards = b.barricade ?? 0;
         // Zombies claw at the boards; a boarded-up building is much harder to break into.
         if (atDoor && boards > 0) b.barricade = Math.max(0, boards - 4 * PER_HOUR);
+        // Zombies get bored: after a while at a door that won't give, they shamble off to look elsewhere.
+        if (atDoor && zb.siegeUntil == null) zb.siegeUntil = t + Math.round(TICKS_PER_HOUR * (0.25 + ctx.rng.next() * 0.5) * (1 - boards / 100 * 0.6) * (0.7 + T.aggression * 0.6));
+        if (atDoor && zb.siegeUntil != null && t >= zb.siegeUntil) {
+          zb.ignore = { building: b.id, until: t + TICKS_PER_HOUR * 6 };
+          zb.siegeId = null; zb.siegeUntil = null;
+          if (b.occupants.length) ctx.log('outbreak', `The zombie at the door of ${b.name} gives up and shambles away${boards >= 40 ? '. The boards held.' : ''}`, [], b.x + b.w / 2, b.z + b.d / 2);
+          for (let i = 0; i < 8; i++) {
+            const gx = Math.floor(zb.x) + ctx.rng.int(-22, 22), gz = Math.floor(zb.z) + ctx.rng.int(-22, 22);
+            if (ctx.nav.walkable(gx, gz)) { setPath(ctx, zb, gx, gz, 3000); if (zb.path.length) break; }
+          }
+          zb.nextThink = t + 150; // wander a good while before being drawn to another door
+          continue;
+        }
         if (atDoor && b.occupants.length && ctx.rng.chance((0.00012 + T.aggression * 0.0004) * (STURDINESS[b.kind] ?? 0.8) * (1 - boards / 100 * 0.85))) {
           // The bravest adult inside tries to hold the door.
           const defender = b.occupants.map((id) => residents[id])

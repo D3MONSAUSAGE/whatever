@@ -1,5 +1,6 @@
 import { baseStats } from './agents/stats';
-import { stepKnocks } from './agents/brain';
+import { START_HOUR, TICKS_PER_DAY, TICKS_PER_HOUR } from './core/constants';
+import { stepDeliveries, stepKnocks } from './agents/brain';
 import { seedRng, Rng, hashString } from './core/rng';
 import type { SimConfig, SimEvent, SimState } from './core/types';
 import { generateWorld } from './world/generate';
@@ -144,6 +145,7 @@ export class Simulation {
     this.buckets.build(residents);
     perceive(ctx, this.buckets);
     if (this.state.knocks.length) stepKnocks(ctx);
+    if ((this.state.tick + START_HOUR * TICKS_PER_HOUR) % TICKS_PER_DAY === 5 * TICKS_PER_HOUR) stepDeliveries(ctx);
     for (const r of residents) stepResident(ctx, r);
     if (this.state.zombies.length) { this.buckets.build(residents); stepZombies(ctx, this.buckets); }
     if (this.state.pathogens.length) {

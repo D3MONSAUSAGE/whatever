@@ -206,6 +206,8 @@ export function buildingStory(st: SimState, b: Building): BuildingStory {
     if (inside.length > shown.length) lines.push({ text: `…and ${inside.length - shown.length} more.`, tone: 'calm', who: inside.slice(shown.length).map((r) => r.id) });
     if (!loose.length) lines.push(...feelings(st, inside, hourSeed + b.id));
   }
+  { const hungry = b.occupants.map((id) => st.residents[id]).filter((o) => o && o.needs.hunger >= 85);
+    if (hungry.length) lines.push({ text: hungry.length === 1 ? `${hungry[0].firstName} is starving.` : `${hungry.length} people in here are starving.`, tone: 'warn', who: hungry.map((o) => o.id) }); }
   if (home && b.resources.food < 5) lines.push({ text: b.resources.food <= 0 ? 'The fridge is empty.' : 'The fridge is almost empty.', tone: 'warn', who: [] });
 
   // Family members who aren't here (homes only).

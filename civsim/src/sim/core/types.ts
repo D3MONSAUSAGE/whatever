@@ -162,6 +162,10 @@ export interface Zombie {
   insideId?: number | null;
   /** Last tick it had someone to go after indoors (it wanders out after a while alone). */
   insideSince?: number;
+  /** When it gives up on the door it's at (set on arrival). */
+  siegeUntil?: number | null;
+  /** A building it gave up on and leaves alone for a while. */
+  ignore?: { building: number; until: number } | null;
 }
 
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }

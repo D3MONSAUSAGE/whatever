@@ -283,6 +283,7 @@ button.big { font-size: 15px; padding: 8px 16px; }
 .diff-card.active, .dbtn.active, .mode-tabs button.active { color: #fff; }
 .check input { width: auto; flex: none; margin: 0; }
 .log-row.k-door { color: #ffc58a; } .log-row.k-growth { color: #b9e6a0; }
+.log-row.k-hunger { color: #d9a441; }
 .charsheet .cs-row { display: grid; grid-template-columns: 112px 1fr 44px; align-items: center; gap: 8px; font-size: 12.5px; margin: 3px 0; }
 .charsheet .track { height: 7px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; }
 .charsheet .fill { height: 100%; border-radius: 4px; }

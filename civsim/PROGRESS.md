@@ -220,3 +220,14 @@ Built on user request ahead of the Phase 2 roadmap order.
 - Stats drive behaviour: running speed (physical), fight choice and odds (valor, physical, nerve), who holds the door / fights indoors (valor), how far away zombies are spotted (wits). Growth: stopping a zombie (+valor, +nerve), holding a door (+valor), losing family (−nerve), surviving the illness (+nerve).
 - UI: resident card "Character" sheet (bars, ▲▼ for recent change, last 3 reasons), "Banging on the door…" / "Frozen in terror". House story: "🚪 X is pounding on the door…" plus each voice ("Kofi wants to open it: 'We can't leave Ines out there!'"), mood "Someone at the door!". Door outcomes are story highlights.
 - Tests: `character.test.ts` (5). 52 passing.
+
+## 🧟 Zombie patience at boarded doors
+- Before: a zombie that found a house with people inside never gave up. Boards came down at 4%/h per zombie, and break-in odds were tiny while boarded, so a lone zombie spent ~85–93% of its life at one door.
+- Now (outbreak.ts): on reaching a door it gets patience of roughly 15–45 min game time (shorter for heavily boarded doors, longer for aggressive strains). When it runs out it gives up ("The boards held"), ignores that building for 6 h, wanders off up to ~22 tiles and doesn't look for a new door for 15 min. Choosing a door prefers unboarded houses. `Zombie.siegeUntil`, `Zombie.ignore` (null, not undefined, so save/load stays byte-identical).
+- One zombie, 48 h, three seeds: time at doors 85–93% → 30–57%, and single-zombie outbreaks now actually spread.
+
+## 🍞 Food that matters
+- People always ate (1 food per meal from the building), but nothing ever restocked and hunger had no effect, so food was decoration. Supermarkets sold out by day 2; by day 6 a quarter of homes were empty.
+- Deliveries (`stepDeliveries`, 05:00 daily): supermarkets, warehouses, diners, cafés, schools etc. get half their starting stock back, capped at it. If zombies are within 14 tiles of the door the driver turns back and it's logged.
+- Hunger ≥ 85 = starving: no healing, health −3/h (floored at 15, never fatal by itself), extra tiredness (so weaker in fights and slower), eating weighs much more, and a "Starving at home" push to go shopping. Eating somewhere with no food does nothing. Logged when someone's home has run out; house story "X is starving."
+- Tests: `patience.test.ts` (3). 55 passing.
