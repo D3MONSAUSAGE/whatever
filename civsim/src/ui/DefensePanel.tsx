@@ -7,6 +7,7 @@ import {
 } from '../sim/game/defense';
 import { townName } from '../sim/events/stories';
 import { TdSetupBody } from './TdPanel';
+import { SurvivorSetupBody } from './SurvivorPanel';
 import { PRESETS } from './WorldControls';
 
 const dur = (ticks: number) => {
@@ -15,8 +16,8 @@ const dur = (ticks: number) => {
 };
 
 /** Pick a difficulty and start. */
-export function DefenseSetup({ ctl, onClose, initialMode = 'td' }: { ctl: SimController; onClose: () => void; initialMode?: 'town' | 'td' }) {
-  const [mode, setMode] = useState<'town' | 'td'>(initialMode);
+export function DefenseSetup({ ctl, onClose, initialMode = 'td' }: { ctl: SimController; onClose: () => void; initialMode?: 'town' | 'td' | 'sv' }) {
+  const [mode, setMode] = useState<'town' | 'td' | 'sv'>(initialMode);
   const [diff, setDiff] = useState<Difficulty>('normal');
   const cfg = ctl.sim.state.config;
   const [preset, setPreset] = useState(() => PRESETS.findIndex((p) => p.size === cfg.size && p.pop === cfg.population));
@@ -29,8 +30,9 @@ export function DefenseSetup({ ctl, onClose, initialMode = 'td' }: { ctl: SimCon
         <div className="mode-tabs">
           <button className={mode === 'td' ? 'active' : ''} onClick={() => setMode('td')}>🧱 Tower Defense<span>Stop them crossing the map</span></button>
           <button className={mode === 'town' ? 'active' : ''} onClick={() => setMode('town')}>🛡 Defend the Town<span>Turn homes into fortresses</span></button>
+          <button className={mode === 'sv' ? 'active' : ''} onClick={() => setMode('sv')}>🧍 Survivor<span>Be one person. Make the calls.</span></button>
         </div>
-        {mode === 'td' ? <TdSetupBody ctl={ctl} onClose={onClose} /> : <>
+        {mode === 'sv' ? <SurvivorSetupBody ctl={ctl} onClose={onClose} /> : mode === 'td' ? <TdSetupBody ctl={ctl} onClose={onClose} /> : <>
         <p className="muted">Zombies march on {townName(ctl.sim.state.config.seed)} in waves. Turn people's homes into fortresses, lay traps in the streets, and keep the town alive until the army arrives.</p>
         <ul className="how">
           <li><b>🏠 Fortify buildings.</b> Level 1 boards them up. Level 2 sends someone who lives there up on the roof with a rifle. Level 3 is a sniper nest with a searchlight.</li>

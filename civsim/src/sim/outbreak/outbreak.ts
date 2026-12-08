@@ -146,7 +146,7 @@ function turn(ctx: OutbreakCtx, r: Resident, p: Pathogen) {
   if (inside) {
     // It happens indoors: the zombie stays in there with whoever is still inside.
     zb.insideId = inside.id; zb.insideSince = ctx.state.tick;
-    zb.biteReadyTick = ctx.state.tick + 1; // it goes for whoever is closest straight away
+    zb.biteReadyTick = ctx.state.tick + (ctx.state.survivor && ((ctx.state.survivor.playerId === r.id && ctx.state.survivor.told) || ctx.state.survivor.watching?.includes(r.id)) ? 40 : 1); // it goes for whoever is closest straight away (unless they were warned)
     noteDanger(ctx.state, inside.door.x + 0.5, inside.door.z + 0.5);
     const cx = inside.x + inside.w / 2, cz = inside.z + inside.d / 2;
     ctx.log('outbreak', `${name(r)} turned into a zombie inside ${inside.name}!${others ? ` ${others} ${others === 1 ? 'other person is' : 'others are'} in there.` : ''}`, [r.id], cx, cz);
@@ -174,7 +174,7 @@ function stepZombieInside(ctx: OutbreakCtx, zb: Zombie, b: Building) {
   const was = zb.fromResident !== null ? st.residents[zb.fromResident] : null;
   const who = was ? `the zombie that was ${was.firstName}` : 'the zombie';
   const Who = who[0].toUpperCase() + who.slice(1);
-  const prey = b.occupants.map((id) => st.residents[id]).filter((o) => o && isAlive(o));
+  const prey = b.occupants.map((id) => st.residents[id]).filter((o) => o && isAlive(o) && !hiddenFromZombies(st, o));
   if (prey.length) zb.insideSince = t;
   else if (t - (zb.insideSince ?? t) > TICKS_PER_HOUR / 3) {
     zb.insideId = null; zb.insideSince = undefined;
@@ -204,7 +204,7 @@ function stepZombieInside(ctx: OutbreakCtx, zb: Zombie, b: Building) {
   }
 }
 
-function recover(ctx: OutbreakCtx, r: Resident, p: Pathogen | null, silent = false) {
+export function recover(ctx: OutbreakCtx, r: Resident, p: Pathogen | null, silent = false) {
   r.condition = 'recovered';
   if (p && !r.immune.includes(p.id)) r.immune.push(p.id);
   r.infection = null;
@@ -382,14 +382,14 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
     const T = pathogens[zb.pathogen].traits;
     const speed = WALK_SPEED * T.zombieSpeed * (zb.slowUntil !== undefined && zb.slowUntil > t ? 0.35 : 1);
     let target = zb.targetId !== null ? residents[zb.targetId] : null;
-    if (target && (!isAlive(target) || target.state === 'inside')) { target = null; zb.targetId = null; }
+    if (target && (!isAlive(target) || target.state === 'inside' || hiddenFromZombies(ctx.state, target))) { target = null; zb.targetId = null; }
 
     if (t >= zb.nextThink) {
       zb.nextThink = t + 12 + ctx.rng.int(0, 8);
       const sense = T.zombieSense * (0.6 + 0.4 * sight);
       const prey = buckets.near(residents, zb.x, zb.z, sense);
       let best: Resident | null = null, bd = Infinity;
-      for (const r of prey) { const d = Math.hypot(r.x - zb.x, r.z - zb.z); if (d < bd) { bd = d; best = r; } }
+      for (const r of prey) { if (hiddenFromZombies(ctx.state, r)) continue; const d = Math.hypot(r.x - zb.x, r.z - zb.z); if (d < bd) { bd = d; best = r; } }
       if (best) {
         zb.targetId = best.id; zb.siegeId = null; target = best;
         if (bd > 2) setPath(ctx, zb, Math.floor(best.x), Math.floor(best.z), 900);
@@ -483,6 +483,17 @@ export function stepZombies(ctx: OutbreakCtx, buckets: Buckets) {
 const STURDINESS: Partial<Record<Building['kind'], number>> = {
   house: 1, apartment: 0.6, police: 0.2, firestation: 0.25, warehouse: 0.45, hospital: 0.7, school: 0.6, supermarket: 0.7, office: 0.5,
 };
+/** Survivor mode: the player is hiding and zombies pass them by. */
+export function hiddenFromZombies(st: SimState, r: Resident): boolean {
+  const sv = st.survivor;
+  return !!sv && sv.playerId === r.id && sv.hiddenUntil > st.tick;
+}
+
+/** Odds of putting a zombie down in a straight fight (what resolveFight rolls). */
+export function fightChance(r: Resident): number {
+  return 0.12 + s01(r, 'valor') * 0.25 + s01(r, 'physical') * 0.3 + (isTrained(r) ? 0.25 : 0);
+}
+
 export const isTrained = (r: Resident) => r.occupation === 'Police Officer' || r.occupation === 'Firefighter' || !!r.armed;
 
 function nearestBuildingName(ctx: OutbreakCtx, x: number, z: number): string {
@@ -497,7 +508,7 @@ function nearestBuildingName(ctx: OutbreakCtx, x: number, z: number): string {
 /** Brave residents can stop a zombie (resolved here so both sides stay consistent). */
 export function resolveFight(ctx: OutbreakCtx, r: Resident, zb: Zombie) {
   const trained = isTrained(r);
-  const win = 0.12 + s01(r, 'valor') * 0.25 + s01(r, 'physical') * 0.3 + (trained ? 0.25 : 0);
+  const win = fightChance(r); void trained;
   if (ctx.rng.chance(win)) {
     removeZombie(ctx, zb);
     const victim = zb.fromResident !== null ? ctx.state.residents[zb.fromResident] : null;

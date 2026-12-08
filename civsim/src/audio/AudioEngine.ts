@@ -547,6 +547,9 @@ export class AudioEngine {
     g.gain.linearRampToValueAtTime(0, t + dur);
   }
 
+  /** A low sting when Survivor mode asks the player to decide. */
+  cue() { if (this.ctx && this.started && !this.muted) this.sting(this.ctx.currentTime, 0.12); }
+
   private sting(t: number, gain: number) {
     const g = this.out(0, t + 3); if (!g) return;
     const lp = this.filter('lowpass', 300, 2, g);

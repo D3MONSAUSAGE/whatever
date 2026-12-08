@@ -10,6 +10,7 @@ import type { SimEvent } from '../sim/core/types';
 import { ABILITIES, STRIKE_RADIUS, canTrap, fortification, roofRange, trapRadius, type Difficulty } from '../sim/game/defense';
 import type { PresetId } from '../sim/core/types';
 import { type PieceKind, type TdDifficulty } from '../sim/game/td';
+import type { SurvivorSetup, SvOrder } from '../sim/game/survivor';
 import { deleteSave, downloadFile, listSaves, readFile, readSave, writeSave, type SaveMeta } from './saves';
 
 export interface Toast { id: number; text: string; kind: 'info' | 'error'; action?: { label: string; run: () => void } }
@@ -128,6 +129,7 @@ export class SimController {
     const hour = hourOfDay(st.tick) + (this.paused ? 0 : alpha / TICKS_PER_HOUR);
     this.watchSelection();
     this.watchGame();
+    this.watchSurvivor();
     const sel = selectionKey(this.selection, st);
     if (this.renderer) {
       this.renderer.selectedBuilding = this.selection?.kind === 'building' ? this.selection.id : null;
@@ -483,6 +485,72 @@ export class SimController {
     } catch { /* storage unavailable */ }
     this.notify();
   }
+
+  // ------------------------------------------------------------ survivor mode
+
+  /** Choices run on a countdown instead of waiting. */
+  pressure = false;
+  showSvEnd = false;
+  /** The last character played, for "Play again". */
+  lastSv: { setup: SurvivorSetup; size: { size: number; population: number } } | null = null;
+  private svSeenChoice = -1;
+  private svSeenEnd = -1;
+  /** When (wall clock, ms) the current choice appeared, for the pressure timer. */
+  choiceShownAt = 0;
+
+  startSurvivor(setup: SurvivorSetup, size?: { size: number; population: number }, newTown = false, pressure = false) {
+    this.rememberForUndo();
+    const cfg = { ...this.sim.state.config, ...size };
+    if (newTown) cfg.seed = `town-${Math.floor(Math.random() * 1e6)}`;
+    this.setDirector(false);
+    this.newWorld(cfg);
+    this.sim.dispatch({ type: 'svStart', setup });
+    this.lastSv = { setup, size: { size: cfg.size, population: cfg.population } };
+    this.checkpoint = null;
+    this.pressure = pressure;
+    this.showSvEnd = false; this.svSeenEnd = -1; this.svSeenChoice = -1;
+    this.paused = false; this.speed = 1;
+    const sv = this.sim.state.survivor;
+    if (sv) {
+      const me = this.sim.state.residents[sv.playerId];
+      const b = this.sim.state.world.buildings[me.homeId];
+      this.jumpTo(b.door.x + 0.5, b.door.z + 0.5, me.id);
+    }
+    this.notify();
+  }
+  quitSurvivor() { this.sim.dispatch({ type: 'svQuit' }); this.showSvEnd = false; this.notify(); }
+  svChoose(option: string) { this.sim.dispatch({ type: 'svChoose', option }); this.notify(); }
+  svOrder(order: SvOrder) { this.sim.dispatch({ type: 'svOrder', order }); this.notify(); }
+  /** Point the camera back at the player. */
+  findMe() {
+    const sv = this.sim.state.survivor; if (!sv) return;
+    const me = this.sim.state.residents[sv.playerId];
+    const b = me.state === 'inside' && me.insideId !== null ? this.sim.state.world.buildings[me.insideId] : null;
+    this.jumpTo(b ? b.door.x + 0.5 : me.x, b ? b.door.z + 0.5 : me.z, me.condition === 'dead' ? null : me.id);
+  }
+
+  private watchSurvivor() {
+    const sv = this.sim.state.survivor;
+    if (!sv) return;
+    if (sv.pending && sv.pending.id !== this.svSeenChoice) {
+      this.svSeenChoice = sv.pending.id;
+      this.choiceShownAt = performance.now();
+      this.audio.cue();
+      const me = this.sim.state.residents[sv.playerId];
+      if (!(this.follow && this.selection?.kind === 'resident' && this.selection.id === me.id)) this.findMe();
+      this.notify();
+    }
+    if (sv.outcome && sv.outcome.tick !== this.svSeenEnd) {
+      this.svSeenEnd = sv.outcome.tick;
+      this.showSvEnd = true;
+      try {
+        const key = `civsim.svbest.${sv.setup.difficulty}`;
+        if (sv.outcome.score > Number(localStorage.getItem(key) ?? 0)) localStorage.setItem(key, String(sv.outcome.score));
+      } catch { /* storage unavailable */ }
+      this.notify();
+    }
+  }
+  svBestScore(d: string): number { try { return Number(localStorage.getItem(`civsim.svbest.${d}`) ?? 0); } catch { return 0; } }
 
   tdBestScore(d: TdDifficulty): number { try { return Number(localStorage.getItem(`civsim.tdbest.${d}`) ?? 0); } catch { return 0; } }
 

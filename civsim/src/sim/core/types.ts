@@ -171,7 +171,9 @@ export interface Zombie {
 export interface HistoryPoint { tick: number; healthy: number; infected: number; sick: number; zombies: number; dead: number; recovered: number }
 
 export interface KnockVoice { id: number; open: boolean; why: string }
-export interface Knock { resident: number; building: number; start: number; decideAt: number; open: boolean; voices: KnockVoice[] }
+export interface Knock { resident: number; building: number; start: number; decideAt: number; open: boolean; voices: KnockVoice[];
+  /** Survivor mode: the player held the door (nothing slips in) or fumbled it (something does). */
+  safe?: boolean; forced?: boolean }
 
 export interface Resident {
   id: number;
@@ -296,6 +298,8 @@ export interface SimState {
   game: import('../game/defense').GameState | null;
   /** Classic tower-defence game in progress (null otherwise). */
   td: import('../game/td').TdState | null;
+  /** Survivor mode (play as one resident). */
+  survivor?: import('../game/survivor').SurvivorState | null;
 }
 
 export interface DangerSpot { x: number; z: number; tick: number }

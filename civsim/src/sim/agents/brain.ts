@@ -401,7 +401,13 @@ function startAction(ctx: BrainCtx, r: Resident, choice: ScoredAction) {
 }
 
 function decide(ctx: BrainCtx, r: Resident) {
-  const candidates = scoreActions(ctx, r);
+  let candidates = scoreActions(ctx, r);
+  const sv = ctx.state.survivor;
+  if (sv?.playerId === r.id) {
+    // Fighting is the player's call; once they know what's happening, no more ordinary days out.
+    candidates = candidates.filter((c) => c.action !== 'fight' && !(sv.alarmed && (c.action === 'work' || c.action === 'school' || c.action === 'leisure')));
+    if (!candidates.length) candidates = [{ action: 'stayHome', target: r.homeId, score: 0, factors: [{ label: 'Staying put', value: 0 }] }];
+  }
   const best = candidates[0];
   r.lastDecision = { tick: ctx.state.tick, chosen: best.action, candidates };
   const sameTarget = best.action === r.action && (best.action === 'leisure' || best.target === r.targetBuilding) && best.action !== 'fight';
@@ -412,7 +418,7 @@ function decide(ctx: BrainCtx, r: Resident) {
 
 function move(ctx: BrainCtx, r: Resident) {
   let budget = WALK_SPEED * (r.ageGroup === 'elder' ? 0.75 : r.ageGroup === 'child' ? 0.95 : 1) * (r.needs.energy < 20 ? 0.8 : 1)
-    * (r.running ? (r.ageGroup === 'elder' ? 1.3 : 1.75) * (0.85 + s01(r, 'physical') * 0.3) : 1) * (r.condition === 'sick' ? 0.75 : 1);
+    * (r.running ? (r.ageGroup === 'elder' ? 1.3 : 1.75) * (0.85 + s01(r, 'physical') * 0.3) : 1) * (r.condition === 'sick' ? 0.75 : 1) * playerPace(ctx, r);
   while (budget > 0 && r.pathIndex < r.path.length) {
     const wp = r.path[r.pathIndex];
     const last = r.pathIndex === r.path.length - 1;
@@ -463,6 +469,12 @@ function pickUpKids(ctx: BrainCtx, r: Resident, b: Building) {
 
 const STARVING = 85;
 
+function playerPace(ctx: BrainCtx, r: Resident): number {
+  const sv = ctx.state.survivor;
+  if (!sv || sv.playerId !== r.id || !r.running) return 1;
+  return (sv.setup.background === 'runner' ? 1.15 : 1) * (sv.setup.flaw === 'asthma' ? 0.88 : 1);
+}
+
 function updateNeeds(ctx: BrainCtx, r: Resident) {
   const n = r.needs;
   const inside = r.state === 'inside' ? ctx.state.world.buildings[r.insideId!] : null;
@@ -495,7 +507,8 @@ function barricadeStep(ctx: BrainCtx, r: Resident, b: Building) {
   const before = b.barricade ?? 0;
   const cap = barricadeCap(b);
   if (before === 0 && !(ctx.state.buildingLog[b.id] ?? []).some((e) => e.kind === 'barricade' && ctx.state.tick - e.tick < TICKS_PER_HOUR * 2)) ctx.log('barricade', `${r.firstName} ${r.lastName} starts boarding up ${b.name}`, [r.id]);
-  const after = Math.min(cap, before + (18 + r.traits.diligence * 14) * PER_HOUR);
+  const handy = ctx.state.survivor?.playerId === r.id && ctx.state.survivor.setup.background === 'handy';
+  const after = Math.min(cap, before + (18 + r.traits.diligence * 14) * (handy ? 2 : 1) * PER_HOUR);
   b.barricade = after;
   if (Math.floor(after / 10) > Math.floor(before / 10) && b.resources.supplies > 0) b.resources.supplies--;
   if (before < 60 && after >= 60) {
@@ -523,7 +536,8 @@ export function stepResident(ctx: BrainCtx, r: Resident) {
   if (ctx.state.knocks.some((k) => k.resident === r.id)) { r.needs.fear = 100; r.running = false; return; } // at the door, waiting
   const th = ctx.threats.get(r.id);
   // Seeing a zombie up close: low nerve can mean freezing on the spot (once per scare).
-  if (th && th.d < 6 && r.state !== 'inside' && r.action !== 'fight' && (r.frozenUntil ?? -1e9) < t - TICKS_PER_HOUR) {
+  const isPlayer = ctx.state.survivor?.playerId === r.id;
+  if (!isPlayer && th && th.d < 6 && r.state !== 'inside' && r.action !== 'fight' && (r.frozenUntil ?? -1e9) < t - TICKS_PER_HOUR) {
     const froze = ctx.rng.chance((1 - s01(r, 'nerve')) * 0.45);
     r.frozenUntil = froze ? t + 6 + ctx.rng.int(0, 10) : t;
     if (froze) {
@@ -582,6 +596,7 @@ function startKnock(ctx: BrainCtx, r: Resident, b: Building) {
     if (fam) sc += 4; else if (rel) sc += rel.affinity * 1.5;
     if (zNear < 2.5) sc -= 0.6;
     if (bitten) sc -= 1.2;
+    if (st.survivor?.playerId === r.id && st.survivor.setup.background === 'talker') sc += 1;
     if ((b.barricade ?? 0) > 50) sc -= 0.4;
     const open = sc > 0;
     const why = open
@@ -635,7 +650,7 @@ export function stepKnocks(ctx: BrainCtx) {
       }
       // A zombie right on their heels can force its way in.
       const zb = st.zombies.find((z) => z.insideId == null && !z.td && Math.hypot(z.x - (b.door.x + 0.5), z.z - (b.door.z + 0.5)) < 1.4);
-      if (zb && ctx.rng.chance(0.4)) {
+      if (zb && !k.safe && (k.forced || ctx.rng.chance(0.4))) {
         zb.insideId = b.id; zb.insideSince = t; zb.biteReadyTick = t + 3; zb.targetId = null; zb.siegeId = null; zb.path = [];
         for (const o of b.occupants.map((id) => st.residents[id])) if (o && isAlive(o)) { o.needs.fear = 100; o.lastScareTick = t; o.nextDecisionTick = t + ctx.rng.int(4, 20); }
         ctx.log('outbreak', `🧟 A zombie forces its way into ${b.name} behind ${r.firstName}!`, [r.id], cx, cz);
@@ -676,3 +691,13 @@ export function stepDeliveries(ctx: BrainCtx) {
     b.resources.food = Math.min(cap, b.resources.food + Math.ceil(cap * 0.5));
   }
 }
+
+/** Send someone off to do something right now (Survivor mode orders and choices). Holds the plan a while. */
+export function orderResident(ctx: BrainCtx, r: Resident, action: ActionId, target: number | null, holdTicks = TICKS_PER_HOUR) {
+  r.frozenUntil = ctx.state.tick;
+  startAction(ctx, r, { action, target, score: 9, factors: [{ label: 'Your decision', value: 9 }] });
+  if (action === 'flee' && target === null) { r.running = true; r.nextDecisionTick = ctx.state.tick; return; }
+  r.lastDecision = { tick: ctx.state.tick, chosen: action, candidates: [{ action, target, score: 9, factors: [{ label: 'Your decision', value: 9 }] }] };
+  r.nextDecisionTick = ctx.state.tick + holdTicks;
+}
+export { nearestOpen, safeBuilding };

@@ -12,6 +12,7 @@ import { GamePanel, ToastView } from './GamePanel';
 import { StoriesPanel } from './StoriesPanel';
 import { Newspaper } from './Newspaper';
 import { DefenseHud, DefenseSetup, GameOver } from './DefensePanel';
+import { ChoiceCard, SurvivorEnd, SurvivorHud } from './SurvivorPanel';
 import { ABILITIES } from '../sim/game/defense';
 import { currentWeather, powerOut, WEATHER_ICON, WEATHER_LABEL } from '../sim/events/weather';
 import { STATUS_COLORS, statusOf } from '../render/residents';
@@ -35,6 +36,7 @@ export function App() {
   const [showGame, setShowGame] = useState(false);
   const [showStories, setShowStories] = useState(false);
   const [showDefSetup, setShowDefSetup] = useState(false);
+  const [setupMode, setSetupMode] = useState<'town' | 'td' | 'sv'>('td');
 
   useEffect(() => {
     ctl.attach(host.current!);
@@ -61,7 +63,7 @@ export function App() {
         const s = ctl.sim.state;
         if (s.game && !s.game.outcome) ctl.setTool(ctl.tool === 'fortify' ? 'select' : 'fortify');
         else if (s.td && !s.td.outcome) ctl.setTool(ctl.tool === 'wall' ? 'select' : 'wall');
-        else setShowDefSetup((v) => !v);
+        else { setSetupMode('td'); setShowDefSetup((v) => !v); }
       }
       const n = Number(e.key);
       if (n >= 1 && n <= SPEEDS.length) ctl.setSpeed(SPEEDS[n - 1]);
@@ -134,13 +136,17 @@ export function App() {
         <button className={`view-toggle ${ctl.infectionView ? 'active' : ''}`} onClick={() => ctl.setInfectionView(!ctl.infectionView)} title="Infection view (V)">👁<span className="lbl"> Infection</span></button>
         <button className={showStories ? 'active' : ''} onClick={() => { setShowStories(!showStories); setShowLab(false); }} title="Stories, heroes & newspapers (N)">📖<span className="lbl"> Stories</span></button>
         <button className={`director-toggle ${ctl.director ? 'active' : ''}`} onClick={() => ctl.setDirector(!ctl.director)} title="Director: the camera finds the action by itself (F)">🎬<span className="lbl"> Director</span></button>
-        <button className={`defend-toggle ${(st.game && !st.game.outcome) || (st.td && !st.td.outcome) ? 'active' : ''}`} onClick={() => { if ((st.game && !st.game.outcome) || (st.td && !st.td.outcome)) { setShowLab(false); setShowStories(false); } else setShowDefSetup(true); }} title="Games: tower defence and Defend the Town (B)">🛡<span className="lbl"> Defend</span></button>
+        <button className="survivor-toggle" onClick={() => { if (st.survivor && !st.survivor.outcome) { setShowLab(false); setShowStories(false); ctl.findMe(); } else { setSetupMode('sv'); setShowDefSetup(true); } }} title="Survivor: make a character and try to live through it">🧍<span className="lbl"> Survivor</span></button>
+        <button className={`defend-toggle ${(st.game && !st.game.outcome) || (st.td && !st.td.outcome) ? 'active' : ''}`} onClick={() => { if ((st.game && !st.game.outcome) || (st.td && !st.td.outcome)) { setShowLab(false); setShowStories(false); } else { setSetupMode('td'); setShowDefSetup(true); } }} title="Games: tower defence and Defend the Town (B)">🛡<span className="lbl"> Defend</span></button>
         <button className={`lab-toggle ${showLab ? 'active' : ''}`} onClick={() => { setShowLab(!showLab); setShowStories(false); }} title="Outbreak Lab (O)">☣<span className="lbl"> Outbreak</span></button>
       </header>
 
 
       {st.game && !showLab && !showStories && !ctl.director && <DefenseHud ctl={ctl} />}
-      {showDefSetup && <DefenseSetup ctl={ctl} onClose={() => setShowDefSetup(false)} />}
+      {showDefSetup && <DefenseSetup ctl={ctl} initialMode={setupMode} onClose={() => setShowDefSetup(false)} />}
+      {st.survivor && !showLab && !showStories && !ctl.director && <SurvivorHud ctl={ctl} />}
+      {st.survivor?.pending && <ChoiceCard ctl={ctl} />}
+      {ctl.showSvEnd && st.survivor?.outcome && <SurvivorEnd ctl={ctl} onSetup={() => { setSetupMode('sv'); setShowDefSetup(true); }} />}
       {st.td && !showLab && !showStories && !ctl.director && <TdHud ctl={ctl} />}
       {ctl.showGameOver && (st.td ? <TdGameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} /> : <GameOver ctl={ctl} onSetup={() => setShowDefSetup(true)} />)}
       {showLab && <OutbreakPanel key={ctl.generation} ctl={ctl} onClose={() => { setShowLab(false); ctl.setTool('select'); }} />}
@@ -165,7 +171,7 @@ export function App() {
       {sel?.kind === 'zombie' && <ZombieInspector ctl={ctl} zombie={ctl.sim.state.zombies.find((z) => z.id === sel.id) ?? null} />}
 
       <EventLog ctl={ctl} />
-      <ToastView ctl={ctl} />
+      {!st.survivor?.pending && <ToastView ctl={ctl} />}
       {showStories && <StoriesPanel key={ctl.generation} ctl={ctl} onClose={() => setShowStories(false)} />}
       {ctl.director && (
         <>

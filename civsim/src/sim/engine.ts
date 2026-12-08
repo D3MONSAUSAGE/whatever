@@ -1,6 +1,7 @@
 import { baseStats } from './agents/stats';
 import { START_HOUR, TICKS_PER_DAY, TICKS_PER_HOUR } from './core/constants';
 import { stepDeliveries, stepKnocks } from './agents/brain';
+import { applySurvivorCommand, isSurvivorCommand, stepSurvivor, type SurvivorCommand } from './game/survivor';
 import { seedRng, Rng, hashString } from './core/rng';
 import type { SimConfig, SimEvent, SimState } from './core/types';
 import { generateWorld } from './world/generate';
@@ -21,7 +22,7 @@ import { buildingAt } from './agents/knowledge';
 import { applyGameCommand, isGameCommand, stepGame, type GameCommand } from './game/defense';
 import { applyTdCommand, canPlace, isTdCommand, previewPath, route, stepTd, type PieceKind, type TdCommand } from './game/td';
 
-export type Command = OutbreakCommand | WorldCommand | GameCommand | TdCommand;
+export type Command = OutbreakCommand | WorldCommand | GameCommand | TdCommand | SurvivorCommand;
 const MAX_FEED = 250;
 
 const MAX_EVENTS = 400;
@@ -55,7 +56,7 @@ export class Simulation {
     const state: SimState = {
       version: 2, config: { ...config }, tick: 0, rng: rng.state, world, residents, events: [],
       pathogens: [], zombies: [], nextZombieId: 0, history: [], commandLog: [], breaches: {},
-      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null, td: null, knocks: [],
+      weather: { override: null, until: 0 }, power: { outUntil: -1 }, fires: [], story: newStoryState(), danger: [], buildingLog: {}, game: null, td: null, knocks: [], survivor: null,
     };
     for (const r of residents) r.stats = baseStats(r);
     const sim = new Simulation(state);
@@ -81,6 +82,7 @@ export class Simulation {
     s.game ??= null;
     s.td ??= null;
     s.knocks ??= [];
+    s.survivor ??= null;
     for (const r of s.residents) r.stats ??= baseStats(r);
     for (const r of s.residents) r.feats ??= { stopped: 0, held: 0, spread: 0 };
     for (const z of s.zombies) z.bites ??= 0;
@@ -106,7 +108,8 @@ export class Simulation {
   /** Apply a god-mode command now (always between ticks) and record it. */
   dispatch(cmd: Command) {
     this.state.commandLog.push({ tick: this.state.tick, cmd });
-    if (isTdCommand(cmd)) applyTdCommand(this.ctx(), cmd);
+    if (isSurvivorCommand(cmd)) applySurvivorCommand(this.ctx(), cmd);
+    else if (isTdCommand(cmd)) applyTdCommand(this.ctx(), cmd);
     else if (isGameCommand(cmd)) applyGameCommand(this.ctx(), cmd);
     else if (isWorldCommand(cmd)) applyWorldCommand(this.ctx(), cmd);
     else applyOutbreakCommand(this.ctx(), cmd);
@@ -140,10 +143,12 @@ export class Simulation {
   }
 
   tick() {
+    if (this.state.survivor?.pending) return; // the world waits for the player's decision
     const ctx = this.ctx();
     const { residents } = this.state;
     this.buckets.build(residents);
     perceive(ctx, this.buckets);
+    if (this.state.survivor) stepSurvivor(ctx);
     if (this.state.knocks.length) stepKnocks(ctx);
     if ((this.state.tick + START_HOUR * TICKS_PER_HOUR) % TICKS_PER_DAY === 5 * TICKS_PER_HOUR) stepDeliveries(ctx);
     for (const r of residents) stepResident(ctx, r);
