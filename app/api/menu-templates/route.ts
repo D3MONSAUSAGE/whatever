@@ -1,4 +1,5 @@
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { json } from "@/lib/server/http";
 import { withLocalizedErrors } from "@/lib/server/locale";
 import { developerFromRequest } from "@/lib/server/dev-analytics/authz";
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const setting = menuTemplatesSetting();
   const unifiedSetting = unifiedEditorSetting();
   // Only ask the developer table when it can change the answer.

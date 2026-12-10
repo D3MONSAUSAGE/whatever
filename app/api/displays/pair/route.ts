@@ -1,6 +1,7 @@
 import { db } from "@/lib/server/supabase";
 import { withLocalizedErrors } from "@/lib/server/locale";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { hashCode } from "@/lib/server/crypto";
 import {
   PAIR_CLAIM_MAX_PER_IP,
@@ -21,6 +22,8 @@ export const dynamic = "force-dynamic";
 export const POST = withLocalizedErrors(async (req: Request) => {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
 
   const body = await readJson(req);
   const code = normalizePairingCode(body.code);

@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { ONLINE_MS } from "@/lib/server/limits";
 import { fail, json } from "@/lib/server/http";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -15,6 +16,8 @@ const PAGE = 1000;
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
 
   // Independent reads run together: one database round trip of wait instead of four.
   const [displays, media, playlists, activeSchedules] = await Promise.all([

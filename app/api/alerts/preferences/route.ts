@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { fail, json, readJson } from "@/lib/server/http";
 import { isMissingSchema } from "@/lib/server/schema";
 import { ALERTS_UNAVAILABLE, THRESHOLD_MAX, THRESHOLD_MIN } from "@/lib/server/alerts";
@@ -35,6 +36,8 @@ function schemaFail(error: { message: string; code?: string }) {
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const r = await load(admin.accountId, admin.email);
   if ("error" in r && r.error) return schemaFail(r.error);
   return json(r.prefs);
@@ -44,6 +47,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
 export const PATCH = withLocalizedErrors(async function PATCH(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const body = await readJson(req);
   const patch: Record<string, boolean | number> = {};
   if ("enabled" in body) {

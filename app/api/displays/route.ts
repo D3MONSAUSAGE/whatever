@@ -1,7 +1,8 @@
 import { readTicker } from "@/lib/ticker";
 import { db } from "@/lib/server/supabase";
 import { fetchAll, inChunks, matches, pageOf, parseListQuery, signAll } from "@/lib/server/paging";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { ONLINE_MS } from "@/lib/server/limits";
 import { isMissingSchema } from "@/lib/server/schema";
 import { fail, json } from "@/lib/server/http";
@@ -18,6 +19,8 @@ export const dynamic = "force-dynamic";
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
 
   const loaded = await loadDisplayRows(admin.accountId);
   if (loaded.error) return fail("Couldn't load displays.", 500);

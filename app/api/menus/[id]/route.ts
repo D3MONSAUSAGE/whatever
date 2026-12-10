@@ -1,5 +1,6 @@
 import { detachPromo, PROMO_COLUMNS, type PromoRow } from "@/lib/server/promos";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { db } from "@/lib/server/supabase";
 import { isUuid } from "@/lib/server/crypto";
@@ -32,6 +33,8 @@ async function load(accountId: string, id: string) {
 export const GET = withLocalizedErrors(async function GET(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const { id } = await params;
   if (!isUuid(id)) return fail("Menu not found.", 404);
   const found = await load(admin.accountId, id);
@@ -51,6 +54,8 @@ async function publishTo(accountId: string, playlistId: string, ids: string[]): 
 export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const { id } = await params;
@@ -168,6 +173,8 @@ export const PATCH = withLocalizedErrors(async function PATCH(req: Request, { pa
 export const DELETE = withLocalizedErrors(async function DELETE(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const { id } = await params;

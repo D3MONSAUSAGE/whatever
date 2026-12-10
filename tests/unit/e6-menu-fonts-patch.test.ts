@@ -7,7 +7,7 @@ const ID = "11111111-1111-4111-8111-111111111111";
 let stored: Record<string, unknown> = {};
 const patches: { content?: MenuContent }[] = [];
 
-vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct", userId: "user" }) }));
+vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct", userId: "user", role: "owner" }), requireRole: () => null }));
 vi.mock("@/lib/server/supabase", () => ({
   BUCKET: "media",
   db: () => {

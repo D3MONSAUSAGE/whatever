@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { isMissingSchema, SCHEDULES_UNAVAILABLE } from "@/lib/server/schema";
 import { isValidTimeZone, ruleFromRow, scheduleNow, type ScheduleRule } from "@/lib/server/schedule";
 import { upcomingAcrossScreens, type OverviewRule } from "@/lib/server/schedule-overview";
@@ -15,6 +16,8 @@ const COLUMNS = "id, name, playlist_id, display_id, group_id, weekdays, start_mi
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const days = Number(new URL(req.url).searchParams.get("days") || "14");
   if (!Number.isInteger(days) || days < 7 || days > 14) return fail("Choose 7 to 14 days.", 400);
 

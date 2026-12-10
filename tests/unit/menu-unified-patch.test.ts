@@ -12,7 +12,7 @@ let stored: Record<string, unknown> = {};
 const patches: { content?: MenuContent }[] = [];
 const mediaRows = [{ id: OWN, mime_type: "image/jpeg" }, { id: OWN2, mime_type: "image/png" }];
 
-vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct", userId: "user" }) }));
+vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct", userId: "user", role: "owner" }), requireRole: () => null }));
 vi.mock("@/lib/server/supabase", () => ({
   BUCKET: "media",
   db: () => {

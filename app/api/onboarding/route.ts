@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { fail, json, readJson } from "@/lib/server/http";
 import { isMissingSchema } from "@/lib/server/schema";
@@ -25,11 +26,16 @@ async function stateFor(req: Request, accountId: string, email: string) {
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const state = await stateFor(req, admin.accountId, admin.email);
   if (state === "error") return fail("Couldn't load your setup progress.", 500);
   // E4: one-time welcome email for new owners (off unless WELCOME_EMAIL=on). Runs after the response.
-  const welcome = () => maybeSendWelcome(admin).then(() => undefined);
-  try { after(welcome); } catch { void welcome(); }
+  // PAN-48: only the business owner, never an invited teammate.
+  if (admin.role === "owner") {
+    const welcome = () => maybeSendWelcome(admin).then(() => undefined);
+    try { after(welcome); } catch { void welcome(); }
+  }
   return json(state);
 });
 
@@ -39,6 +45,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const body = await readJson(req);

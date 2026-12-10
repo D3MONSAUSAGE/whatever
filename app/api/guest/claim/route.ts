@@ -1,5 +1,6 @@
 import { enforceLimit, fail, json, readJson } from "@/lib/server/http";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { layoutStudioEnabled } from "@/lib/layout-studio";
 import { saveLayoutForAccount } from "@/lib/server/layout-boards";
@@ -27,6 +28,8 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   if (!guestEditorEnabled() || !layoutStudioEnabled()) return fail("Not found", 404);
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const limited = await enforceLimit(`guest-claim:${admin.userId}`, WINDOW_S, MAX_PER_USER, "Too many attempts. Wait 15 minutes, then try again.");
   if (limited) return limited;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);

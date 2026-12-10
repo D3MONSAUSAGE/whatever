@@ -1,6 +1,7 @@
 import { parseLayout } from "@/lib/layout-studio";
 import { layoutStudioEnabled } from "@/lib/layout-studio";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { fail, json } from "@/lib/server/http";
 import { signAll } from "@/lib/server/paging";
 import { db } from "@/lib/server/supabase";
@@ -14,6 +15,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
   if (!layoutStudioEnabled()) return fail("Not found", 404);
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const menus = await db().from("menus").select("id, name, content, media_id").eq("account_id", admin.accountId);
   if (menus.error) return fail("Couldn't load boards.", 500);
   const boards = [];

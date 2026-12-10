@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  // Sign-up attribution describes how the business owner found Pekko; a teammate's sign-up never stamps it.
+  if (admin.role !== "owner") return json({ ok: true, status: "skipped" });
   const body = await readJson(req);
   const status = await stampSignupAttribution(admin.accountId, body);
   if (status === "empty") return fail("No attribution to save.", 400);
