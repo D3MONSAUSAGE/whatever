@@ -140,14 +140,14 @@ describe("requireAdmin: membership, X-Account-Id and the pre-0044 fallback", () 
     expect(me.status).toBe(200);
     expect(me.body).toMatchObject({ email: "owner@cafe.test", accountName: "Cocina Sylmar", accountId: accountA, role: "owner" });
     expect(me.body.permissions.canManageBilling).toBe(true);
-    expect(me.body.accounts).toEqual([{ id: accountA, name: "Cocina Sylmar", role: "owner" }]);
+    expect(me.body.accounts).toEqual([{ id: accountA, name: "Cocina Sylmar", role: "owner", isCurrent: true }]);
     expect(store.account_members.filter((m) => m.user_id === OWNER)).toEqual([expect.objectContaining({ account_id: accountA, role: "owner" })]);
   });
 
   it("a teammate resolves to the team's business and never gets an empty business", async () => {
     const before = store.accounts.length;
     const me = await call(getMe as Handler, "t-editor");
-    expect(me.body).toMatchObject({ accountId: accountA, role: "editor", accounts: [{ id: accountA, name: "Cocina Sylmar", role: "editor" }] });
+    expect(me.body).toMatchObject({ accountId: accountA, role: "editor", accounts: [{ id: accountA, name: "Cocina Sylmar", role: "editor", isCurrent: true }] });
     expect(me.body.permissions).toEqual(permissionsForRole("editor"));
     expect(store.accounts.length).toBe(before);
   });
@@ -156,6 +156,8 @@ describe("requireAdmin: membership, X-Account-Id and the pre-0044 fallback", () 
     const own = await call(getMe as Handler, "t-stranger");
     const accountB = own.body.accountId;
     expect(accountB).not.toBe(accountA);
+    // A real business (it has a screen), so it stays the default (Phase 2 only skips an empty shell).
+    store.displays.push({ id: crypto.randomUUID(), account_id: accountB, name: "Front TV" });
     member(STRANGER, "editor");
     const primary = await call(getMe as Handler, "t-stranger");
     expect(primary.body).toMatchObject({ accountId: accountB, role: "owner" });
@@ -180,7 +182,7 @@ describe("requireAdmin: membership, X-Account-Id and the pre-0044 fallback", () 
     store.missingColumns.add("account_members");
     const me = await call(getMe as Handler, "t-owner");
     expect(me.status).toBe(200);
-    expect(me.body).toMatchObject({ accountId: accountA, role: "owner", accounts: [{ id: accountA, name: "Cocina Sylmar", role: "owner" }] });
+    expect(me.body).toMatchObject({ accountId: accountA, role: "owner", accounts: [{ id: accountA, name: "Cocina Sylmar", role: "owner", isCurrent: true }] });
     const req = new Request("https://pekkotv.com/api/me", { headers: { Authorization: "Bearer t-owner", "X-Account-Id": "99999999-9999-4999-8999-999999999999" } });
     const denied = await requireAdmin(req);
     expect(denied instanceof Response && denied.status).toBe(403);
@@ -270,13 +272,13 @@ describe("invite lifecycle", () => {
 
     const accountsBefore = store.accounts.length;
     const accepted = await call(acceptInvite as Handler, "t-new", { body: { token: raw } });
-    expect(accepted).toEqual({ status: 200, body: { accountId: accountA, accountName: "Cocina Sylmar", role: "editor" } });
+    expect(accepted).toEqual({ status: 200, body: { accountId: accountA, accountName: "Cocina Sylmar", role: "editor", alreadyMember: false } });
     expect(store.accounts.length).toBe(accountsBefore); // no empty business for the new teammate
     expect(store.account_members).toContainEqual(expect.objectContaining({ account_id: accountA, user_id: NEWBIE, role: "editor", invited_by: OWNER }));
     expect(store.account_invites[0].accepted_at).toBeTruthy();
 
     const again = await call(acceptInvite as Handler, "t-new", { body: { token: raw } });
-    expect(again.body).toEqual({ accountId: accountA, accountName: "Cocina Sylmar", role: "editor" });
+    expect(again.body).toEqual({ accountId: accountA, accountName: "Cocina Sylmar", role: "editor", alreadyMember: true }); // re-opening the link: already on the team
     const used = await call(previewInvite as Handler, null, { url: `https://pekkotv.com/api/team/invites/preview?token=${raw}` });
     expect(used.body).toEqual({ valid: false, expired: false, accountName: null, role: null, emailHint: null });
 

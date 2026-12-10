@@ -1,4 +1,5 @@
 "use client";
+import { CanEdit } from "@/components/workspace";
 import { Dialog } from "@/components/dialog";
 import Link from "next/link";
 import { useLocale, useT } from "@/lib/i18n/client";
@@ -210,11 +211,13 @@ export function MediaLibrary({ fixture, pathOverride }: { fixture?: MediaItem[];
   return (
     <section>
       <PageHeader title={t("ml.title")} icon={<IconImage />} lede={t("ml.lede")} />
+      <CanEdit>
       <div className="mb-6 grid grid-cols-3 gap-3" data-testid="media-uploads">
         <FileUploadControl kind="image" multiple disabled={uploads.busy || checking} buttonClass={`btn btn-quiet cursor-pointer min-h-11 w-full ${uploads.busy || checking ? "pointer-events-none opacity-60" : ""}`} onFiles={(files) => void uploadChecked(files, "image")} />
         <FileUploadControl kind="video" multiple disabled={uploads.busy || checking} buttonClass={`btn btn-quiet cursor-pointer min-h-11 w-full ${uploads.busy || checking ? "pointer-events-none opacity-60" : ""}`} onFiles={(files) => void uploadChecked(files, "video")} />
         <FileUploadControl kind="document" disabled={uploads.busy || checking} buttonClass={`btn btn-quiet cursor-pointer min-h-11 w-full ${uploads.busy || checking ? "pointer-events-none opacity-60" : ""}`} onFiles={(files) => uploads.enqueue(files, "presentation")} />
       </div>
+      </CanEdit>
       {fixture || pathOverride ? null : (
         <Suspense fallback={null}>
           <KindSync onKind={applyKind} />

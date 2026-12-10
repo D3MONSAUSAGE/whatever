@@ -11,6 +11,7 @@ import { EmptyState, LoadState, PageHeader, useRequiredMessage } from "@/compone
 import { makeT, type T } from "@/lib/i18n";
 import { usePeekWeb } from "@/lib/peek-flag";
 import { OverflowMenu } from "@/components/peek/ui";
+import { CanEdit } from "@/components/workspace";
 
 export function Playlists({ fixture, pathOverride }: { fixture?: PlaylistSummary[]; pathOverride?: string }) {
   const peek = usePeekWeb();
@@ -95,6 +96,7 @@ export function Playlists({ fixture, pathOverride }: { fixture?: PlaylistSummary
   return (
     <section data-preview-path={pathOverride}>
       <PageHeader title={t("pl.title")} icon={<IconList />} lede={t("pl.lede")} />
+      <CanEdit>
       <form id="new-playlist" onSubmit={create} className="card p-4 md:p-5 mb-8">
         <h2 className="font-semibold">{t("pl.new")}</h2>
         <p className="text-sm text-muted mb-4">{t("pl.newLede")}</p>
@@ -104,6 +106,7 @@ export function Playlists({ fixture, pathOverride }: { fixture?: PlaylistSummary
           <button className="btn btn-primary" disabled={creating}>{creating ? t("pl.creating") : t("pl.create")}</button>
         </div>
       </form>
+      </CanEdit>
 
       {!data ? (
         <LoadState error={error} />

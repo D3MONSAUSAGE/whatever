@@ -5,7 +5,7 @@ import { isMissingSchema } from "@/lib/server/schema";
 import { stripControls } from "@/lib/server/validate";
 import { accountLocale, withLocalizedErrors } from "@/lib/server/locale";
 import { DEFAULT_LOCALE, isLocale, isNewAccount } from "@/lib/i18n/locales";
-import { accountsForUser } from "@/lib/server/team";
+import { accountsForUser, pendingInvitesForUser } from "@/lib/server/team";
 import { ROLE_GROUPS, permissionsForRole } from "@/lib/team-roles";
 
 export const runtime = "nodejs";
@@ -17,17 +17,19 @@ export const dynamic = "force-dynamic";
  * newAccount (I18N-1F, additive): true for accounts created in the last 24 h. Only then does the web adopt the
  * language picked before sign-up, so a device's cookie never sets the language of an older account.
  * PAN-48 (additive): accountId, role, permissions {canManageBilling, canDeleteAccount, canManageTeam, canEditSettings,
- * canEditContent, canManageScreens, canPresent}, accounts [{id, name, role}].
+ * canEditContent, canManageScreens, canPresent}, accounts [{id, name, role, isCurrent}] (current, then owned, first),
+ * pendingInvites [{id, accountId, accountName, role, expiresAt}] (Phase 2).
  */
 export const GET = withLocalizedErrors(async (req: Request) => {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
   const roleDenied = requireRole(admin, ROLE_GROUPS.all);
   if (roleDenied) return roleDenied;
-  const [{ data }, locale, accounts] = await Promise.all([
+  const [{ data }, locale, accounts, pendingInvites] = await Promise.all([
     db().from("accounts").select("name, created_at").eq("id", admin.accountId).single(),
     accountLocale(admin.accountId),
     accountsForUser(admin),
+    pendingInvitesForUser(admin),
   ]);
   return json({
     email: admin.email,
@@ -41,6 +43,9 @@ export const GET = withLocalizedErrors(async (req: Request) => {
     role: admin.role,
     permissions: permissionsForRole(admin.role),
     accounts,
+    // PAN-48 Phase 2 (additive): open invites for this email ({id, accountId, accountName, role, expiresAt}; never a
+    // token). Accept one with POST /api/team/invites/accept { inviteId }.
+    pendingInvites,
   });
 });
 

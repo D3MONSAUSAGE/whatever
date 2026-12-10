@@ -14,6 +14,7 @@ import { ItemNotes, MenuLimits, OrderButtons, ProductCard, useOpenItem } from "@
 import { DirectImageUpload } from "@/components/direct-image-upload";
 import { TickerFields, TickerFrame, tickerProblem } from "@/components/screen-ticker";
 import { cleanTickerMessage, documentTicker, readTicker, sameTickerSettings, TICKER_DEFAULTS, type TickerSettings } from "@/lib/ticker";
+import { workspaceHeaders } from "@/lib/workspace";
 
 export type ClassicSaved = { id: string; name: string; playlistId: string | null; tickedScreens: number };
 
@@ -139,7 +140,7 @@ export function ClassicEditor({
         if (cancelled) return;
         const res = await fetch("/api/menus/preview", {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...workspaceHeaders() },
           body: JSON.stringify({ template: draft.template, content: draft.content }),
           signal: abort.signal,
         });

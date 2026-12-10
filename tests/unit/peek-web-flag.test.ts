@@ -88,7 +88,8 @@ describe("Peek stays out of out-of-scope surfaces", () => {
     // The only app/ files allowed to touch Peek are the four sign-in layouts, which wrap their pages in <PeekServer>
     // (server-rendered Peek, no flash), and the Developer Console client (t428u, client flag after the developer check).
     // Marketing, /pair, /tv, /player, Staff and the layout root never do.
-    const signInLayouts = ["app/auth/confirm/layout.tsx", "app/forgot-password/layout.tsx", "app/login/layout.tsx", "app/reset-password/layout.tsx"].map((f) => path.normalize(f));
+    // PAN-48 Phase 2: the team invite landing page is a sign-in page too.
+    const signInLayouts = ["app/auth/confirm/layout.tsx", "app/forgot-password/layout.tsx", "app/login/layout.tsx", "app/reset-password/layout.tsx", "app/invite/[token]/layout.tsx"].map((f) => path.normalize(f));
     const developerConsole = path.normalize("app/developer/analytics/client.tsx");
     // The guest menu designer (/create, GUEST_EDITOR) is the product editor, not marketing: Peek like sign-in.
     const guestEditor = path.normalize("app/create/layout.tsx");

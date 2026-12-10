@@ -889,3 +889,9 @@ body.peek[data-theme="dark"] .segment,
 body.peek[data-theme="dark"] .studio-mtabs { background: var(--pk-surface2); color: var(--pk-text); border-color: var(--pk-line); }
 /* bg-ink is used behind thumbnails; in dark the ink token is cream, so keep thumbnails on the thumbnail black. */
 body.peek[data-theme="dark"] .bg-ink { background: var(--pk-thumb-bg); }
+
+/* PAN-48 Phase 2: workspace header, invite banner and Team settings on the Peek tokens. */
+.peek .ws-switcher { border: var(--pk-outline) solid var(--pk-line); border-radius: var(--pk-radius-chip); background: var(--pk-surface); color: var(--pk-text); }
+.peek .ws-switcher:focus-visible { outline: 2px solid var(--pk-primary); outline-offset: 2px; }
+.peek .ws-role-badge { background: var(--pk-primary-tint); color: var(--pk-on-primary-tint); }
+.peek .ws-invite-banner { background: var(--pk-primary-tint); color: var(--pk-on-primary-tint); border: var(--pk-outline) solid var(--pk-info-line); border-radius: var(--pk-radius-banner); }

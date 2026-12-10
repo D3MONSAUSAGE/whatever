@@ -4,6 +4,7 @@ import { getSupabase } from "./supabase-browser";
 import { currentLocale } from "./i18n/client";
 import { makeT, type T } from "./i18n/index";
 import { announceScreensChanged, changesScreens, onScreensChanged, showsScreens } from "./screens-sync";
+import { ACCOUNT_HEADER_NAME, clearActiveAccount, getActiveAccount, workspaceHeaders } from "./workspace";
 
 export type MediaUse = { id: string; name: string };
 
@@ -104,13 +105,30 @@ export type PlaylistDetail = {
 };
 
 export async function authToken() {
+  return (await authSession()).token;
+}
+
+/** The access token and the signed-in user id (PAN-48: the stored business is per user). */
+export async function authSession(): Promise<{ token: string; userId: string }> {
   const { data } = await getSupabase().auth.getSession();
   const token = data.session?.access_token;
   if (!token) {
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     throw new Error("Sign in to continue.");
   }
-  return token;
+  return { token, userId: data.session?.user?.id ?? "" };
+}
+
+/** Thrown by api() for a non-2xx reply. Still an Error with the server's (localized) message; adds status and code. */
+export class ApiError extends Error {
+  status: number;
+  code: string | null;
+  constructor(message: string, status: number, code: string | null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
 }
 
 export function uploadForm(path: string, form: FormData, token: string, onProgress: (percent: number) => void) {
@@ -119,6 +137,8 @@ export function uploadForm(path: string, form: FormData, token: string, onProgre
     xhr.open("POST", path);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Accept-Language", currentLocale());
+    // PAN-48: the business picked in the switcher (none = the default business).
+    for (const [name, value] of Object.entries(workspaceHeaders())) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
     };
@@ -147,8 +167,12 @@ export function uploadForm(path: string, form: FormData, token: string, onProgre
 }
 
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await authToken();
+  const { token, userId } = await authSession();
   const headers = new Headers(init.headers);
+  // PAN-48 Phase 2: act on the business picked in the switcher. Nothing stored = no header = the default business.
+  const active = getActiveAccount(userId);
+  const sentAccount = Boolean(active) && !headers.has(ACCOUNT_HEADER_NAME);
+  if (active && sentAccount) headers.set(ACCOUNT_HEADER_NAME, active);
   headers.set("Authorization", `Bearer ${token}`);
   // I18N-1: error text in the chosen UI language (the account's saved locale wins on the server).
   if (!headers.has("Accept-Language")) headers.set("Accept-Language", currentLocale());
@@ -165,7 +189,14 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
     throw new Error("Sign in to continue.");
   }
   if (res.status === 413) throw new Error("That image is too large to upload.");
-  if (!res.ok) throw new Error(body.error || "Something went wrong. Try again.");
+  if (res.status === 403 && body.code === "account_forbidden" && sentAccount) {
+    // No longer on that team (removed, or the business is gone): forget it and fall back to the default business.
+    // Reads retry once without the header; writes never do, so nothing lands in a business the user didn't pick.
+    clearActiveAccount({ notify: true });
+    const method = (init.method || "GET").toUpperCase();
+    if (method === "GET" || method === "HEAD") return api<T>(path, init);
+  }
+  if (!res.ok) throw new ApiError(body.error || "Something went wrong. Try again.", res.status, typeof body.code === "string" ? body.code : null);
   if (changesScreens(path, init.method)) announceScreensChanged();
   return body as T;
 }

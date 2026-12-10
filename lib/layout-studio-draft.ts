@@ -2,6 +2,7 @@
 
 import { boardAfterReload, freshBoard, type AccountStudio } from "@/lib/layout-account";
 import { parseLayout, type LayoutDocument } from "@/lib/layout-studio";
+import { workspaceHeaders } from "@/lib/workspace";
 
 export const LEGACY_DRAFT_KEY = "layout-studio-draft-v1";
 export const LEGACY_PUBLISHED_KEY = "layout-studio-published-v1";
@@ -266,7 +267,7 @@ export async function resolveStudioScope(
   const fromUser = orgIdFromUser(session.user);
   if (fromUser) return { userId, orgId: fromUser };
   try {
-    const res = await fetchImpl("/api/entitlements", { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetchImpl("/api/entitlements", { headers: { Authorization: `Bearer ${token}`, ...workspaceHeaders() } });
     if (!res.ok) return null;
     const orgId = orgIdFromEntitlements(await res.json().catch(() => null));
     return orgId ? { userId, orgId } : null;

@@ -1,7 +1,7 @@
 import { db } from "./supabase";
 import { emailProvider, type EmailMessage } from "./email";
 import { isMissingSchema } from "./schema";
-import { randomToken, sha256 } from "./crypto";
+import { isUuid, randomToken, sha256 } from "./crypto";
 import { accountLocale } from "./locale";
 import { requestLocale } from "./error-codes";
 import type { Admin } from "./auth";
@@ -9,6 +9,7 @@ import {
   INVITE_TTL_DAYS,
   INVITE_TTL_MS,
   emailHint,
+  isInvitableRole,
   isTeamRole,
   roleLabel,
   type InvitableRole,
@@ -25,9 +26,12 @@ import type { Locale } from "@/lib/i18n/locales";
 /** Invites per business per hour (create + resend). Seats are free and unlimited; this only limits email volume. */
 export const INVITES_PER_HOUR = 30;
 
-export type TeamMember = { userId: string; email: string; role: TeamRole; createdAt: string; isSelf: boolean };
+/** `name` (PAN-48 Phase 2, additive): the member's display name, "" when they haven't set one. */
+export type TeamMember = { userId: string; email: string; name: string; role: TeamRole; createdAt: string; isSelf: boolean };
 export type PendingInvite = { id: string; email: string; role: InvitableRole; expiresAt: string; createdAt: string; expired: boolean };
-export type AccountChoice = { id: string; name: string; role: TeamRole };
+export type AccountChoice = { id: string; name: string; role: TeamRole; isCurrent: boolean };
+/** GET /api/me `pendingInvites` item. Safe display fields only (never a token or token hash). */
+export type UserPendingInvite = { id: string; accountId: string; accountName: string; role: InvitableRole; expiresAt: string };
 
 type DbError = { code?: string; message?: string } | null | undefined;
 export type Fail = { error: string; status: number };
@@ -44,20 +48,26 @@ export function isEmail(value: unknown): value is string {
 
 export const hashInviteToken = (token: string) => sha256(token);
 
-async function userEmail(userId: string): Promise<string> {
+/** Email and display name (Settings → Display name, user_metadata.display_name) for the member list. */
+async function userInfo(userId: string): Promise<{ email: string; name: string }> {
   try {
     const { data } = await db().auth.admin.getUserById(userId);
-    return data?.user?.email ?? "";
+    const meta = (data?.user?.user_metadata ?? {}) as { display_name?: unknown };
+    return { email: data?.user?.email ?? "", name: typeof meta.display_name === "string" ? meta.display_name.trim().slice(0, 60) : "" };
   } catch {
-    return "";
+    return { email: "", name: "" };
   }
 }
 
-/** Businesses this user belongs to, for GET /api/me `accounts` and the business switcher. */
+/**
+ * Businesses this user belongs to, for GET /api/me `accounts` and the business switcher.
+ * PAN-48 Phase 2 (additive): `isCurrent` marks the business this request acts on; order is current first, then the
+ * business they own, then the rest by membership age.
+ */
 export async function accountsForUser(admin: Admin): Promise<AccountChoice[]> {
   const fallback = async (): Promise<AccountChoice[]> => {
     const { data } = await db().from("accounts").select("name").eq("id", admin.accountId).maybeSingle();
-    return [{ id: admin.accountId, name: String((data as { name?: string } | null)?.name ?? ""), role: admin.role }];
+    return [{ id: admin.accountId, name: String((data as { name?: string } | null)?.name ?? ""), role: admin.role, isCurrent: true }];
   };
   const members = await db().from("account_members").select("account_id, role, created_at").eq("user_id", admin.userId)
     .order("created_at", { ascending: true });
@@ -67,7 +77,56 @@ export async function accountsForUser(admin: Admin): Promise<AccountChoice[]> {
   const ids = rows.map((row) => row.account_id);
   const accounts = await db().from("accounts").select("id, name").in("id", ids);
   const names = new Map(((accounts.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]));
-  return rows.map((row) => ({ id: row.account_id, name: names.get(row.account_id) ?? "", role: row.role as TeamRole }));
+  const list = rows.map((row) => ({
+    id: row.account_id,
+    name: names.get(row.account_id) ?? "",
+    role: row.role as TeamRole,
+    isCurrent: row.account_id.toLowerCase() === admin.accountId.toLowerCase(),
+  }));
+  return sortAccountChoices(list);
+}
+
+/** Current first, then owned, then membership order (stable). Pure, exported for tests. */
+export function sortAccountChoices(list: AccountChoice[]): AccountChoice[] {
+  const rank = (a: AccountChoice) => (a.isCurrent ? 0 : a.role === "owner" ? 1 : 2);
+  return list.map((a, i) => ({ a, i })).sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i).map(({ a }) => a);
+}
+
+/**
+ * PAN-48 Phase 2: open invites addressed to the signed-in user's email (GET /api/me `pendingInvites`), so the web
+ * banner and the mobile app can offer "Join <business>" without the email link. Only display fields: never the token,
+ * its hash, the inviter or the invite email. Skips expired, accepted and revoked invites and businesses the user
+ * already belongs to. Only for a confirmed email. Never fails the caller: any database problem returns [].
+ */
+export async function pendingInvitesForUser(admin: Pick<Admin, "userId" | "email" | "emailConfirmed">): Promise<UserPendingInvite[]> {
+  const email = normalizeEmail(admin.email || "");
+  if (!email || !admin.emailConfirmed) return [];
+  try {
+    const res = await db().from("account_invites").select("id, account_id, email, role, expires_at, accepted_at, revoked_at")
+      .eq("email", email).is("accepted_at", null).is("revoked_at", null);
+    if (res.error) return [];
+    const now = Date.now();
+    const rows = ((res.data ?? []) as Pick<InviteRow, "id" | "account_id" | "email" | "role" | "expires_at">[])
+      .filter((row) => normalizeEmail(row.email) === email && !isExpired(row, now) && isInvitableRole(row.role));
+    if (!rows.length) return [];
+    const mine = await db().from("account_members").select("account_id").eq("user_id", admin.userId);
+    const joined = new Set(((mine.data ?? []) as { account_id: string }[]).map((m) => m.account_id));
+    const open = rows.filter((row) => !joined.has(row.account_id));
+    if (!open.length) return [];
+    const accounts = await db().from("accounts").select("id, name").in("id", [...new Set(open.map((row) => row.account_id))]);
+    const names = new Map(((accounts.data ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]));
+    return open
+      .sort((a, b) => a.expires_at.localeCompare(b.expires_at))
+      .map((row) => ({
+        id: row.id,
+        accountId: row.account_id,
+        accountName: String(names.get(row.account_id) ?? ""),
+        role: row.role as InvitableRole,
+        expiresAt: row.expires_at,
+      }));
+  } catch {
+    return [];
+  }
 }
 
 export async function loadMembers(admin: Admin): Promise<TeamMember[] | Fail> {
@@ -75,10 +134,14 @@ export async function loadMembers(admin: Admin): Promise<TeamMember[] | Fail> {
     .order("created_at", { ascending: true });
   if (res.error) return dbFail(res.error, LOAD_FAILED);
   const rows = (res.data ?? []) as { user_id: string; role: string; created_at: string }[];
-  const emails = await Promise.all(rows.map((row) => (row.user_id === admin.userId ? Promise.resolve(admin.email) : userEmail(row.user_id))));
+  const people = await Promise.all(rows.map(async (row) => {
+    const info = await userInfo(row.user_id);
+    return row.user_id === admin.userId ? { email: admin.email || info.email, name: info.name } : info;
+  }));
   return rows.filter((row) => isTeamRole(row.role)).map((row) => ({
     userId: row.user_id,
-    email: emails[rows.indexOf(row)],
+    email: people[rows.indexOf(row)].email,
+    name: people[rows.indexOf(row)].name,
     role: row.role as TeamRole,
     createdAt: row.created_at,
     isSelf: row.user_id === admin.userId,
@@ -281,19 +344,40 @@ export async function previewInvite(rawToken: string): Promise<InvitePreview | F
   };
 }
 
-export type Accepted = { accountId: string; accountName: string; role: TeamRole };
+/** `alreadyMember` (PAN-48 Phase 2, additive): the user was already on that team, so `role` is their existing role. */
+export type Accepted = { accountId: string; accountName: string; role: TeamRole; alreadyMember: boolean };
 
-/** Signed-in user redeems an invite. The invite email must match the signed-in email. */
-export async function acceptInvite(user: { userId: string; email: string }, rawToken: string): Promise<Accepted | Fail> {
-  const invalid: Fail = { error: "This invite link isn't valid.", status: 404 };
-  if (!rawToken || rawToken.length > 200) return invalid;
-  const res = await db().from("account_invites").select(INVITE_COLUMNS).eq("token_hash", hashInviteToken(rawToken)).maybeSingle();
+/** Which invite to redeem: the raw token from the email link, or the invite id from GET /api/me `pendingInvites`. */
+export type AcceptBy = { token: string } | { inviteId: string };
+
+const INVITE_INVALID: Fail = { error: "This invite link isn't valid.", status: 404 };
+const EMAIL_MISMATCH: Fail = { error: "This invite was sent to a different email. Sign in with that email to accept it.", status: 403 };
+const EMAIL_UNCONFIRMED: Fail = { error: "Confirm your email address first, then accept the invite.", status: 403 };
+
+/**
+ * Signed-in user redeems an invite. The invite email must match the signed-in email.
+ * - `{ token }`: the email link (the token proves access to the inbox).
+ * - `{ inviteId }`: one-click accept from the dashboard banner or the mobile prompt. The id alone proves nothing, so
+ *   the signed-in email must also be confirmed by Supabase; unknown ids look the same as invalid tokens.
+ */
+export async function acceptInvite(user: { userId: string; email: string; emailConfirmed?: boolean }, by: AcceptBy | string): Promise<Accepted | Fail> {
+  const choice: AcceptBy = typeof by === "string" ? { token: by } : by;
+  let res;
+  if ("inviteId" in choice) {
+    if (!isUuid(choice.inviteId)) return INVITE_INVALID;
+    res = await db().from("account_invites").select(INVITE_COLUMNS).eq("id", choice.inviteId).maybeSingle();
+  } else {
+    if (!choice.token || choice.token.length > 200) return INVITE_INVALID;
+    res = await db().from("account_invites").select(INVITE_COLUMNS).eq("token_hash", hashInviteToken(choice.token)).maybeSingle();
+  }
   if (res.error) return dbFail(res.error, LOAD_FAILED);
   const row = res.data as InviteRow | null;
-  if (!row || row.revoked_at) return invalid;
+  if (!row || row.revoked_at) return INVITE_INVALID;
   if (normalizeEmail(row.email) !== normalizeEmail(user.email)) {
-    return { error: "This invite was sent to a different email. Sign in with that email to accept it.", status: 403 };
+    // By id, a stranger learns nothing about whose invite it is.
+    return "inviteId" in choice ? INVITE_INVALID : EMAIL_MISMATCH;
   }
+  if ("inviteId" in choice && !user.emailConfirmed) return EMAIL_UNCONFIRMED;
   const accountName = async () => {
     const account = await db().from("accounts").select("name").eq("id", row.account_id).maybeSingle();
     return String((account.data as { name?: string } | null)?.name ?? "");
@@ -303,8 +387,8 @@ export async function acceptInvite(user: { userId: string; email: string }, rawT
   if (existing && "error" in existing) return existing;
   if (row.accepted_at) {
     // Re-opening the same link after accepting is harmless: report the membership they already have.
-    if (existing) return { accountId: row.account_id, accountName: await accountName(), role: existing.role };
-    return invalid;
+    if (existing) return { accountId: row.account_id, accountName: await accountName(), role: existing.role, alreadyMember: true };
+    return INVITE_INVALID;
   }
   if (isExpired(row)) return { error: "This invite has expired. Ask for a new one.", status: 410 };
 
@@ -312,9 +396,10 @@ export async function acceptInvite(user: { userId: string; email: string }, rawT
   const claim = await db().from("account_invites").update({ accepted_at: acceptedAt })
     .eq("id", row.id).is("accepted_at", null).is("revoked_at", null).select("id");
   if (claim.error) return dbFail(claim.error, SAVE_FAILED);
-  if (!((claim.data ?? []) as unknown[]).length) return invalid;
+  if (!((claim.data ?? []) as unknown[]).length) return INVITE_INVALID;
 
-  if (existing) return { accountId: row.account_id, accountName: await accountName(), role: existing.role };
+  // Already on the team (possibly with a different role): the invite is used up and their role is unchanged.
+  if (existing) return { accountId: row.account_id, accountName: await accountName(), role: existing.role, alreadyMember: true };
   const ins = await db().from("account_members").insert({
     account_id: row.account_id, user_id: user.userId, role: row.role, invited_by: row.invited_by,
   });
@@ -324,7 +409,7 @@ export async function acceptInvite(user: { userId: string; email: string }, rawT
   }
   const member = ins.error ? await findMember(row.account_id, user.userId) : { role: row.role as TeamRole };
   if (!member || "error" in member) return SAVE_FAILED;
-  return { accountId: row.account_id, accountName: await accountName(), role: member.role };
+  return { accountId: row.account_id, accountName: await accountName(), role: member.role, alreadyMember: Boolean(ins.error) };
 }
 
 export async function updateMemberRole(accountId: string, userId: string, role: InvitableRole): Promise<true | Fail> {
