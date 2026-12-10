@@ -2,7 +2,7 @@
 
 import { documentTicker, type TickerSettings } from "@/lib/ticker";
 import { boardFont, FONT_CHOICE_ERROR, isBoardFont, widthScaleForFamily, type BoardFontId } from "@/lib/board-fonts";
-import { MENU_LIMITS } from "@/lib/menu-templates";
+import { LEGACY_DESCRIPTION_LIMIT, MENU_LIMITS } from "@/lib/menu-templates";
 import { boardCanvas, LANDSCAPE_CANVAS, orientationField, orientationOf, PORTRAIT_CANVAS, type BoardOrientation } from "@/lib/board-orientation";
 import { docCanvas } from "@/lib/board-canvas";
 import { sectionShows, shownSections } from "@/lib/menu-fields";
@@ -400,7 +400,7 @@ export function parseLayout(input: unknown): { ok: true; value: LayoutDocument }
       const row = item as Record<string, unknown>;
       const itemName = text(row.name, 40);
       const price = text(row.price, 12);
-      const description = text(row.description, 80);
+      const description = text(row.description, MENU_LIMITS.description);
       if (itemName == null || price == null || description == null) return { ok: false, error: "Check your items." };
       // Blank rows are ignored, same as the existing menu editor. Named items are kept.
       if (!itemName) continue;
@@ -855,6 +855,47 @@ function fitWidth(value: string, size: number, max: number, family = "Inter") {
   return `${chars.join("").trimEnd()}…`;
 }
 
+/**
+ * PAN-47: item descriptions up to 160 characters on the original layouts. A description that fits on one line, and any
+ * description within the old 80-character limit, is drawn exactly as before. Only a longer description that does not
+ * fit wraps at word boundaries onto a second line (shortened with "…" if needed), drawn in the gap before the next row.
+ */
+function legacyDescriptionLines(description: string, size: number, max: number, family: string): string[] {
+  if (measure(description, size, family) <= max || description.length <= LEGACY_DESCRIPTION_LIMIT) return [fitWidth(description, size, max, family)];
+  const words = description.split(/\s+/).filter(Boolean);
+  let first = "";
+  let index = 0;
+  for (; index < words.length; index++) {
+    const next = first ? `${first} ${words[index]}` : words[index];
+    if (first && measure(next, size, family) > max) break;
+    first = next;
+  }
+  const rest = words.slice(index).join(" ");
+  if (!rest) return [fitWidth(first, size, max, family)];
+  return [fitWidth(first, size, max, family), fitWidth(rest, size, max, family)];
+}
+
+type LegacyRowGap = { step: number; tail: number; head: number; name: number; section: number; priceBox: boolean };
+/**
+ * Top edge of whatever is drawn under an item description on an original layout, as an offset below the description
+ * baseline: the next item's name row (a price box starts one name size above the baseline), the next section heading,
+ * or the bottom of the menu area when this is the last row.
+ */
+function legacyNextRowTop(sections: LayoutSection[], section: LayoutSection, ii: number, g: LegacyRowGap, descBaseline: number, bottom: number) {
+  // A price box starts one name size above its baseline; plain price/name text starts about 0.75 × size above it.
+  const nameTop = g.name * (g.priceBox ? 1 : 0.75);
+  if (ii < section.items.length - 1) return descBaseline + g.step - nameTop;
+  const si = sections.indexOf(section);
+  const nextSection = si >= 0 ? sections.slice(si + 1).find((s) => s.name || s.items.length) : undefined;
+  if (!nextSection) return bottom;
+  if (nextSection.name) return descBaseline + g.tail + g.head - g.section * 0.8;
+  return descBaseline + g.tail + g.step - nameTop;
+}
+/** The second description line (baseline 1.2 × size lower, descenders ≈ 0.25 × size) must end above the next row. */
+function legacySecondLineFits(descBaseline: number, descSize: number, nextTop: number) {
+  return descBaseline + descSize * 1.45 <= nextTop;
+}
+
 type BoardColors = {
   paper: string; ink: string; muted: string; section: string; price: string; priceBg: string | null;
   feature: string; featureInk: string; band: string | null;
@@ -989,7 +1030,7 @@ function paintItems(parts: string[], sections: LayoutSection[], x0: number, top:
       parts.push(`<text x="${x0}" y="${y.toFixed(1)}" font-family="${family}" font-size="${Math.max(18, nameSize - 6)}" font-weight="800" fill="${colors.section}">${esc(heading)}</text>`);
       y += unit * 0.28;
     }
-    for (const item of section.items) {
+    for (const [ii, item] of section.items.entries()) {
       y += unit * 0.78;
       const at = lrun?.items.get(item);
       if (at) lregion(itemRegion(item, at[0], at[1], { x: x0, y: y - nameSize, w: width0, h: nameSize * 1.3 + (item.description ? unit * 0.48 : 0) }));
@@ -1022,9 +1063,15 @@ function paintItems(parts: string[], sections: LayoutSection[], x0: number, top:
       parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${nameSize}" font-weight="700" fill="${colors.ink}">${esc(name)}</text>`);
       if (item.description) {
         y += unit * 0.48;
-        const desc = fitWidth(item.description, descSize, width, body);
-        lnote("menu", item.description, desc);
-        parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${descSize}" fill="${colors.muted}">${esc(desc)}</text>`);
+        let descLines = legacyDescriptionLines(item.description, descSize, width, body);
+        if (descLines.length > 1) {
+          const nextTop = legacyNextRowTop(sections, section, ii, { step: unit * 0.78, tail: unit * 0.2, head: unit * 0.72, name: nameSize, section: Math.max(18, nameSize - 6), priceBox: Boolean(colors.priceBg) }, y, bottom);
+          // No room for a second line before the next row: keep the original one-line "…" rendering.
+          if (!legacySecondLineFits(y, descSize, nextTop)) descLines = [fitWidth(item.description, descSize, width, body)];
+        }
+        lnote("menu", item.description, descLines.join(" "));
+        parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${descSize}" fill="${colors.muted}">${esc(descLines[0])}</text>`);
+        if (descLines.length > 1) parts.push(`<text x="${x}" y="${(y + descSize * 1.2).toFixed(1)}" font-family="${body}" font-size="${descSize}" fill="${colors.muted}">${esc(descLines[1])}</text>`);
       }
     }
     y += unit * 0.2;
@@ -1090,7 +1137,7 @@ function paintItemsCustom(parts: string[], sections: LayoutSection[], x0: number
       parts.push(`<text x="${x0}" y="${y.toFixed(1)}" font-family="${family}" font-size="${sz}" font-weight="${hs.weight ? snapWeight(family, hs.weight) : 800}" fill="${colors.section}">${esc(heading)}</text>`);
       y += unit * 0.28 * grow;
     }
-    for (const item of section.items) {
+    for (const [ii, item] of section.items.entries()) {
       const step = unit * 0.78 * a.itemGap * Math.max(1, Math.max(z.name, z.price) / name0);
       const descStep = item.description ? unit * 0.48 * Math.max(1, z.desc / desc0) : 0;
       if (y + step + descStep > bottom + 2) { if (lrun) lrun.dropped += 1; continue; }
@@ -1125,9 +1172,15 @@ function paintItemsCustom(parts: string[], sections: LayoutSection[], x0: number
       parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${z.name}" font-weight="${nameW}" fill="${colors.ink}">${esc(name)}</text>`);
       if (item.description) {
         y += descStep;
-        const desc = fitWidth(item.description, z.desc, width, body);
-        lnote("menu", item.description, desc);
-        parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${z.desc}"${descWeight} fill="${colors.muted}">${esc(desc)}</text>`);
+        let descLines = legacyDescriptionLines(item.description, z.desc, width, body);
+        if (descLines.length > 1) {
+          const nextTop = legacyNextRowTop(sections, section, ii, { step, tail: unit * 0.2 * a.sectionGap, head: unit * 0.72 * a.sectionGap, name: Math.max(z.name, z.price), section: sec0, priceBox: Boolean(colors.priceBg) }, y, bottom);
+          // No room for a second line before the next row: keep the original one-line "…" rendering.
+          if (!legacySecondLineFits(y, z.desc, nextTop)) descLines = [fitWidth(item.description, z.desc, width, body)];
+        }
+        lnote("menu", item.description, descLines.join(" "));
+        parts.push(`<text x="${x}" y="${y.toFixed(1)}" font-family="${body}" font-size="${z.desc}"${descWeight} fill="${colors.muted}">${esc(descLines[0])}</text>`);
+        if (descLines.length > 1) parts.push(`<text x="${x}" y="${(y + z.desc * 1.2).toFixed(1)}" font-family="${body}" font-size="${z.desc}"${descWeight} fill="${colors.muted}">${esc(descLines[1])}</text>`);
       }
     }
     y += unit * 0.2 * a.sectionGap;

@@ -114,6 +114,14 @@ export function withoutNamelessItems<T extends { sections: Section[] }>(doc: T):
   return { ...doc, sections: doc.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.name.trim()) })) };
 }
 
+/**
+ * PAN-47: description fields are compact two-row textareas so up to 160 characters stay visible. Descriptions are
+ * single-line text (the server turns line breaks into spaces), so Enter does not add a line.
+ */
+export function blockDescriptionEnter(event: { key: string; preventDefault: () => void }) {
+  if (event.key === "Enter") event.preventDefault();
+}
+
 export function charCount(value: string, max: number): string {
   return `${value.length}/${max}`;
 }
@@ -163,6 +171,8 @@ export const MENU_FIELD_STYLES = `
         .product-card .product-order { display: flex; justify-content: flex-end; gap: 6px; margin: 6px 0 0; }
         .product-card .product-editor { grid-template-columns: minmax(0, 1fr) 104px; border-top: 1px solid #eef1f6; margin-top: 10px; padding: 10px 0 0; border-bottom: 0; }
         .product-card .product-editor .item-desc { grid-column: 1 / -1; }
+        /* PAN-47: two-row description field for up to 160 characters. */
+        textarea.item-desc { display: block; resize: none; line-height: 1.35; min-height: 64px; }
         @container (max-width: 380px) {
           .product-row { grid-template-columns: 48px minmax(0, 1fr) auto; grid-template-areas: "thumb main main" "thumb price actions"; row-gap: 6px; align-items: start; }
           .product-thumb { width: 48px; height: 48px; font-size: 16px; }

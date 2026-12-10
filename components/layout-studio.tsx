@@ -34,7 +34,7 @@ import { StudioStyles, useStudioBreakpoint } from "@/components/studio-chrome";
 import { useEditorV2 } from "@/lib/editor-layout";
 import { StudioGuardedLink, useConfirmDiscard, useRegisterStudioLeave } from "@/components/studio-leave";
 import type { Brand } from "@/lib/brand-kit";
-import { canAddItem, canAddSection, firstNamelessItem, sectionLimitMessage, menuCounts, moveItem, moveSection, needsName, normalizePrice, withoutNamelessItems } from "@/lib/menu-fields";
+import { blockDescriptionEnter, canAddItem, canAddSection, firstNamelessItem, sectionLimitMessage, menuCounts, moveItem, moveSection, needsName, normalizePrice, withoutNamelessItems } from "@/lib/menu-fields";
 import { ItemNotes, MenuLimits, OrderButtons, ProductCard, useOpenItem } from "@/components/menu-item-fields";
 import { BOARD_FONTS, isBoardFont } from "@/lib/board-fonts";
 import { ZoneVideo } from "@/components/zone-video";
@@ -1240,7 +1240,8 @@ function SelectedZoneEditor({
                         aria-describedby={`${idBase}-price-hint ${idBase}-lengths`}
                         onBlur={(event) => { const next = normalizePrice(event.target.value); if (next !== item.price) setItem(draft, si, ii, { price: next }, update); if (needsName({ ...item, price: next })) setNameCheck(true); }}
                         onChange={(event) => setItem(draft, si, ii, { price: event.target.value }, update)} />
-                      <input aria-label={t("menuCard.descLabel", { item: ii + 1, section: si + 1 })} className="item-desc" style={field} placeholder={t("menuCard.descPlaceholder")} value={item.description} maxLength={MENU_LIMITS.description}
+                      <textarea rows={2} aria-label={t("menuCard.descLabel", { item: ii + 1, section: si + 1 })} className="item-desc" style={field} placeholder={t("menuCard.descPlaceholder")} value={item.description} maxLength={MENU_LIMITS.description}
+                        onKeyDown={blockDescriptionEnter}
                         aria-describedby={`${idBase}-desc-count`} onBlur={() => { if (needsName(item)) setNameCheck(true); }}
                         onChange={(event) => setItem(draft, si, ii, { description: event.target.value }, update)} />
                       <ItemNotes item={item} idBase={idBase} showNameError={nameCheck} />

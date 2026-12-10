@@ -9,7 +9,7 @@ import { classicPreviewHits, hasUnsavedEdits } from "@/lib/menu-board-unify";
 import { StudioStyles, useStudioBreakpoint } from "@/components/studio-chrome";
 import { StudioGuardedLink, useConfirmDiscard, useRegisterStudioLeave } from "@/components/studio-leave";
 import { seedFreshClassicIfClean, type Brand } from "@/lib/brand-kit";
-import { canAddItem, canAddSection, firstNamelessItem, sectionLimitMessage, menuCounts, moveItem, moveSection, needsName, normalizePrice } from "@/lib/menu-fields";
+import { blockDescriptionEnter, canAddItem, canAddSection, firstNamelessItem, sectionLimitMessage, menuCounts, moveItem, moveSection, needsName, normalizePrice } from "@/lib/menu-fields";
 import { ItemNotes, MenuLimits, OrderButtons, ProductCard, useOpenItem } from "@/components/menu-item-fields";
 import { DirectImageUpload } from "@/components/direct-image-upload";
 import { TickerFields, TickerFrame, tickerProblem } from "@/components/screen-ticker";
@@ -371,8 +371,8 @@ export function ClassicEditor({
                   <input className="item-price" aria-label={t("menuCard.priceLabel", { item: ii + 1, section: si + 1 })} placeholder="$0.00" value={item.price} maxLength={MENU_LIMITS.price} onChange={(e) => setItem({ price: e.target.value })}
                     onBlur={(e) => { const next = normalizePrice(e.target.value); if (next !== item.price) setItem({ price: next }); if (needsName({ ...item, price: next })) setNameCheck(true); }}
                     aria-describedby={`${idBase}-price-hint ${idBase}-lengths`} />
-                  <input className="item-desc" aria-label={t("menuCard.descLabel", { item: ii + 1, section: si + 1 })} placeholder={t("menuCard.descPlaceholder")} value={item.description} maxLength={MENU_LIMITS.description} onChange={(e) => setItem({ description: e.target.value })}
-                    onBlur={() => { if (needsName(item)) setNameCheck(true); }} aria-describedby={`${idBase}-desc-count`} />
+                  <textarea className="item-desc" rows={2} aria-label={t("menuCard.descLabel", { item: ii + 1, section: si + 1 })} placeholder={t("menuCard.descPlaceholder")} value={item.description} maxLength={MENU_LIMITS.description} onChange={(e) => setItem({ description: e.target.value })}
+                    onKeyDown={blockDescriptionEnter} onBlur={() => { if (needsName(item)) setNameCheck(true); }} aria-describedby={`${idBase}-desc-count`} />
                   <ItemNotes item={item} idBase={idBase} showNameError={nameCheck} />
                 </ProductCard>
               );

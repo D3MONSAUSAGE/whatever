@@ -2335,7 +2335,7 @@ components:
                   properties:
                     name: { type: string, maxLength: 40 }
                     price: { type: string, maxLength: 12 }
-                    description: { type: string, maxLength: 80 }
+                    description: { type: string, maxLength: 160 }
     MenuInput:
       type: object
       properties:
