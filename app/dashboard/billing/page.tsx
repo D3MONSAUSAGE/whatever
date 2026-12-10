@@ -10,6 +10,7 @@ import { BillingEmailSelfTest } from "@/components/billing-email-selftest";
 import { PageHeader } from "@/components/ui";
 import { useToast } from "@/components/toast";
 import { useLocale } from "@/lib/i18n/client";
+import { PermissionGate } from "@/components/workspace";
 
 type Entitlements = EntitlementsStatus & {
   screen_limit: number; active_screens: number; total_screens: number;
@@ -27,7 +28,13 @@ function local(iso: string | null) {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
 
+/** PAN-48 Phase 2: only the owner manages the plan; other roles see why instead of controls the server refuses. */
 export default function Billing() {
+  const { t } = useLocale();
+  return <PermissionGate need="canManageBilling" title={t("shell.billing")}><BillingPage /></PermissionGate>;
+}
+
+function BillingPage() {
   const ent = useApi<Entitlements>("/api/entitlements");
   const screens = useApi<DisplayItem[]>("/api/displays");
   const toast = useToast();

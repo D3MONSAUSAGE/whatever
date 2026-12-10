@@ -74,6 +74,23 @@ paths:
         `My business`. PAN-48 adds `accountId`, `role`, `permissions` and
         `accounts` (every business the user belongs to); all earlier fields are
         unchanged. Every role may call it.
+
+        PAN-48 Phase 2 (additive): each `accounts[]` item has `isCurrent`
+        (the business this request acted on), and the list is ordered current
+        first, then the business the user owns, then the rest by membership
+        age. `pendingInvites` lists open, unexpired invites addressed to the
+        signed-in email (case-insensitive, confirmed emails only) for
+        businesses the user isn't on yet: `{id, accountId, accountName, role,
+        expiresAt}` only, never a token or token hash. Accept one with
+        `POST /api/team/invites/accept { inviteId }`.
+
+        Default business without `X-Account-Id` (Phase 2): the business the
+        user owns, else the earliest membership; but when the owned business
+        is an untouched shell (no screens, menus, media, playlists, schedules,
+        promos or screen groups, and never billed: no Stripe customer or
+        subscription) and the user is also a non-owner member elsewhere, the
+        team membership is the default. This is the invitee who opened the app
+        before accepting. Owners with real businesses are unchanged.
       operationId: getMe
       parameters:
         - $ref: "#/components/parameters/AccountId"
@@ -96,8 +113,12 @@ paths:
                   permissions: { $ref: "#/components/schemas/TeamPermissions" }
                   accounts:
                     type: array
-                    description: PAN-48. Every business the user belongs to (oldest membership first).
+                    description: PAN-48. Every business the user belongs to. Phase 2 order - current first, then owned, then by membership age.
                     items: { $ref: "#/components/schemas/AccountChoice" }
+                  pendingInvites:
+                    type: array
+                    description: PAN-48 Phase 2. Open invites for the signed-in email. Display fields only (no token).
+                    items: { $ref: "#/components/schemas/UserPendingInvite" }
               example:
                 email: maria@example.com
                 accountName: Cocina Sylmar
@@ -108,7 +129,10 @@ paths:
                 role: editor
                 permissions: { canManageBilling: false, canDeleteAccount: false, canManageTeam: false, canEditSettings: false, canEditContent: true, canManageScreens: true, canPresent: true }
                 accounts:
-                  - { id: 6f1c2a9e-1b7d-4c55-9a43-0b1f6c2d9e10, name: Cocina Sylmar, role: editor }
+                  - { id: 6f1c2a9e-1b7d-4c55-9a43-0b1f6c2d9e10, name: Cocina Sylmar, role: editor, isCurrent: true }
+                  - { id: 0b8d7c11-4f2e-4a6b-9c3d-5e6f7a8b9c0d, name: maria, role: owner, isCurrent: false }
+                pendingInvites:
+                  - { id: 3a7f1e2d-8c9b-4d6e-a5f4-1b2c3d4e5f60, accountId: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, accountName: Taquería Norte, role: presenter, expiresAt: "2026-12-16T18:00:00Z" }
         "403": { $ref: "#/components/responses/AccountForbidden" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500":
@@ -2291,7 +2315,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: "`role_forbidden` (editor/presenter), `team_role_not_allowed` (role above the caller's reach), or `account_forbidden`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "409": { description: "`team_already_member` or `team_invite_pending` (an unexpired open invite exists; resend it instead)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "429": { description: "`team_invite_rate_limited`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TeamRateLimited" }
         "503": { $ref: "#/components/responses/TeamUnavailable" }
   /api/team/invites/{id}:
     delete:
@@ -2307,6 +2331,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: "`role_forbidden` or `account_forbidden`" }
         "404": { description: "`team_invite_not_found` (unknown, accepted or already revoked)" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
   /api/team/invites/{id}/resend:
     post:
       tags: [team]
@@ -2324,7 +2349,8 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: "`role_forbidden` or `account_forbidden`" }
         "404": { description: "`team_invite_not_found`" }
-        "429": { description: "`team_invite_rate_limited`" }
+        "429": { $ref: "#/components/responses/TeamRateLimited" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
   /api/team/invites/preview:
     get:
       tags: [team]
@@ -2346,20 +2372,34 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/InvitePreview" }
               example: { valid: true, expired: false, accountName: Cocina Sylmar, role: editor, emailHint: "m***@example.com" }
-        "429": { description: Too many attempts }
+        "429": { $ref: "#/components/responses/TeamRateLimited15m" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
   /api/team/invites/accept:
     post:
       tags: [team]
       summary: Accept an invite
       description: |
-        Session only: this route never resolves or creates a business, so a
-        brand-new user who signs up from an invite joins the team without an
-        empty business of their own. Call it right after sign-in/sign-up,
-        before other admin routes. The invite email must match the signed-in
-        email (case-insensitive). Accepting an already-accepted link again
-        returns the same body. Afterwards send `X-Account-Id: <accountId>`
+        Session only: this route never resolves or creates a business (also
+        not while localizing an error), so a brand-new user who signs up from
+        an invite joins the team without an empty business of their own. Call
+        it right after sign-in/sign-up, before other admin routes. The invite
+        email must match the signed-in email (case-insensitive).
+
+        Send `{ token }` (the raw token from the email link) or, PAN-48
+        Phase 2, `{ inviteId }` (an id from `GET /api/me` `pendingInvites`,
+        for one-click accept in the dashboard banner or a mobile prompt). By
+        `inviteId` the signed-in email must also be confirmed (403
+        `team_email_unconfirmed`), and an invite for another email looks
+        unknown (404 `team_invite_invalid`). If both are sent, `token` wins.
+
+        `alreadyMember` (Phase 2, additive) is `true` when the user was
+        already on that team: the invite is used up and `role` is their
+        existing role, unchanged (it may differ from the invite's role).
+        Accepting an already-accepted invite again returns the membership with
+        `alreadyMember: true`. Afterwards send `X-Account-Id: <accountId>`
         to act on that business (it is also the default when the user owns
-        no business). 20 attempts per user per 15 minutes.
+        no business, or owns only an empty shell). 20 attempts per user per
+        15 minutes.
       operationId: acceptTeamInvite
       requestBody:
         required: true
@@ -2367,9 +2407,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [token]
+              description: One of `token` or `inviteId`.
               properties:
-                token: { type: string, maxLength: 200 }
+                token: { type: string, maxLength: 200, description: Raw token from the invite link. }
+                inviteId: { type: string, format: uuid, description: "PAN-48 Phase 2. `GET /api/me` `pendingInvites[].id`." }
+            examples:
+              byToken: { value: { token: "q3Jz…43 base64url characters" } }
+              byInviteId: { value: { inviteId: 3a7f1e2d-8c9b-4d6e-a5f4-1b2c3d4e5f60 } }
       responses:
         "200":
           description: Joined
@@ -2377,15 +2421,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [accountId, accountName, role]
+                required: [accountId, accountName, role, alreadyMember]
                 properties:
                   accountId: { type: string, format: uuid }
                   accountName: { type: string }
                   role: { $ref: "#/components/schemas/TeamRole" }
+                  alreadyMember: { type: boolean, description: "PAN-48 Phase 2. True when the user was already on this team; role is then their existing role." }
+              example: { accountId: 6f1c2a9e-1b7d-4c55-9a43-0b1f6c2d9e10, accountName: Cocina Sylmar, role: editor, alreadyMember: false }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { description: "`team_invite_email_mismatch`" }
-        "404": { description: "`team_invite_invalid` (unknown, revoked, or accepted by someone else)" }
-        "410": { description: "`team_invite_expired`" }
+        "403": { description: "`team_invite_email_mismatch` (by token) or `team_email_unconfirmed` (by inviteId)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: "`team_invite_invalid` (unknown, revoked, accepted by someone else, or another email's inviteId)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "410": { description: "`team_invite_expired`", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { $ref: "#/components/responses/TeamRateLimited15m" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
   /api/team/members/{userId}:
     parameters:
       - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2421,6 +2469,7 @@ paths:
         "400": { description: "`team_role_invalid`" }
         "403": { description: "`role_forbidden`, `team_role_not_allowed`, `team_self_role` or `team_owner_protected`" }
         "404": { description: "`team_member_not_found`" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
     delete:
       tags: [team]
       summary: Remove a teammate, or leave the team
@@ -2433,6 +2482,7 @@ paths:
         "200": { description: Removed, content: { application/json: { schema: { $ref: "#/components/schemas/Ok" } } } }
         "403": { description: "`role_forbidden` or `team_owner_protected`" }
         "404": { description: "`team_member_not_found`" }
+        "503": { $ref: "#/components/responses/TeamUnavailable" }
 
 components:
   securitySchemes:
@@ -2474,6 +2524,18 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "Your team role doesn't allow this.", code: role_forbidden }
+    TeamRateLimited:
+      description: 30 invites + resends per business per hour
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "Too many invites. Wait an hour, then try again.", code: team_invite_rate_limited }
+    TeamRateLimited15m:
+      description: Too many attempts (accept - 20 per user, preview - 60 per IP, per 15 minutes)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "Too many attempts. Wait 15 minutes, then try again.", code: rate_limited_15m }
     TeamUnavailable:
       description: Migration 0044 is not applied
       content:
@@ -2714,11 +2776,22 @@ components:
         canPresent: { type: boolean, description: every role }
     AccountChoice:
       type: object
-      required: [id, name, role]
+      required: [id, name, role, isCurrent]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         role: { $ref: "#/components/schemas/TeamRole" }
+        isCurrent: { type: boolean, description: "PAN-48 Phase 2. True for the business this request acted on (exactly one item)." }
+    UserPendingInvite:
+      type: object
+      description: PAN-48 Phase 2. An open invite for the signed-in email. Never includes the token or its hash.
+      required: [id, accountId, accountName, role, expiresAt]
+      properties:
+        id: { type: string, format: uuid, description: "Send as `inviteId` to POST /api/team/invites/accept." }
+        accountId: { type: string, format: uuid }
+        accountName: { type: string }
+        role: { $ref: "#/components/schemas/InvitableRole" }
+        expiresAt: { type: string, format: date-time }
     TeamMember:
       type: object
       required: [userId, email, role, createdAt, isSelf]
@@ -2728,6 +2801,7 @@ components:
         role: { $ref: "#/components/schemas/TeamRole" }
         createdAt: { type: string, format: date-time }
         isSelf: { type: boolean }
+        name: { type: string, nullable: true, description: "PAN-48 Phase 2 (additive). The member's display name, when set." }
     TeamInvite:
       type: object
       required: [id, email, role, expiresAt, createdAt, expired]

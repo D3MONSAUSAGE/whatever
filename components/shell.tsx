@@ -26,6 +26,8 @@ import { peekExcludedPath, usePeekBodyClass, usePeekWeb } from "@/lib/peek-flag"
 import { Peek } from "@/components/peek/ui";
 import { OfflineBanner, SetupProgressCard } from "@/components/peek/shell-extras";
 import { FixedMenu } from "@/components/menu";
+import { PendingInviteBanner, ReadOnlyNotice, WorkspaceHeader, WorkspaceProvider, useWorkspace } from "@/components/workspace";
+import { canSeeAnalytics, clearActiveAccount, syncActiveAccountUser } from "@/lib/workspace";
 
 /**
  * Signed-in app shell (redesign phase 1): navy sidebar (icon rail on tablets and in the menu-board editor),
@@ -94,6 +96,8 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
       let lastUserId: string | null = null;
       getSupabase().auth.getSession().then(({ data }) => {
         lastUserId = data.session?.user?.id ?? null;
+        // PAN-48: a business picked by another user on this browser is never reused.
+        syncActiveAccountUser(lastUserId);
         setEmail(data.session?.user?.email ?? null);
         if (data.session) setReady(true);
         else router.replace(back);
@@ -105,6 +109,7 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
           clearLayoutStudioDraftsOnSignOut();
         }
         lastUserId = nextUserId;
+        syncActiveAccountUser(nextUserId);
         if (event === "PASSWORD_RECOVERY") { router.replace("/reset-password"); return; }
         if (!session) router.replace("/login");
       }).data.subscription;
@@ -120,6 +125,7 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
     clearSlideSrcCache();
     clearLayoutStudioDraftsOnSignOut();
     clearDeveloperAccess();
+    clearActiveAccount();
     const done = getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
     await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 1200))]);
     location.assign("/login");
@@ -144,6 +150,7 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
   return (
     <StudioLeaveProvider>
     <ToastProvider>
+    <WorkspaceProvider preview={preview}>
     {preview ? null : <AccountLocaleSync />}
     <UploadsProvider>
     <NotificationsProvider preview={preview} fixture={notifications}>
@@ -165,7 +172,8 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
             {peek ? <Peek size={34} outline={false} /> : <LogoMark className="size-8" />}
           </StudioGuardedLink>
           <span className="ps-title" data-testid="shell-title">{current}</span>
-          <BillingChip />
+          <WorkspaceHeader />
+          <OwnerBillingChip />
           <NotificationBell />
           <AccountMenu email={email} onSignOut={signOut} />
         </header>
@@ -173,6 +181,8 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
             The menu-board workspaces opt out via StudioStyles and use their own wider cap. */}
         <main className={`shell-main ${studio ? "studio-shell max-w-none px-0 pt-0 md:px-3 md:pt-3 pb-4" : peek ? "w-full max-w-[1360px] mx-auto px-4 pt-4 pb-32 md:px-6 md:pt-6 md:pb-12 xl:px-10" : "w-full max-w-[1360px] mx-auto px-4 pt-5 pb-28 md:px-8 md:pt-8 md:pb-12"}`}>
           {peek ? <OfflineBanner /> : null}
+          {preview ? null : <PendingInviteBanner />}
+          {showAccountNav || studio ? null : <ReadOnlyNotice />}
           <UploadProgress />
           {showContentNav ? <ContentNav pathOverride={pathOverride} /> : null}
           {showAccountNav ? <AccountNav path={path} /> : null}
@@ -183,9 +193,15 @@ export function DashboardShell({ children, preview = false, pathOverride, notifi
     </div>
     </NotificationsProvider>
     </UploadsProvider>
+    </WorkspaceProvider>
     </ToastProvider>
     </StudioLeaveProvider>
   );
+}
+
+/** The billing chip is about the owner's plan: only roles that manage billing see it. */
+function OwnerBillingChip() {
+  return useWorkspace().permissions.canManageBilling ? <BillingChip /> : null;
 }
 
 /** Screenshot harness only: a fixed "3 of 5" setup state for the Peek sidebar card. */
@@ -228,6 +244,7 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
   const menuId = useId();
   const close = useCallback((refocus = true) => { setOpen(false); if (refocus) button.current?.focus(); }, []);
   const keys = useMenuKeys(open, close, button);
+  const ws = useWorkspace();
   const initial = (email ?? "P").trim().charAt(0).toUpperCase() || "P";
   const switchTo = (next: Locale) => { setLocale(next); router.refresh(); close(); };
   const item = (href: string, label: string, icon: React.ReactNode) => (
@@ -242,7 +259,7 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
         {email ? <p className="ps-menu-head" role="presentation">{email}</p> : null}
         {item("/dashboard/account", t("dash.nav.account"), <IconGear />)}
         {item("/dashboard/account/brand-kit", t("dash.nav.brandKit"), <IconBrush />)}
-        {item("/dashboard/billing", t("shell.billing"), <IconCard />)}
+        {ws.permissions.canManageBilling ? item("/dashboard/billing", t("shell.billing"), <IconCard />) : null}
         {item("/dashboard/notifications", t("dash.nav.notifications"), <IconBell />)}
         <div className="ps-menu-sep" role="separator" />
         <p className="ps-menu-label" role="presentation"><IconGlobe />{t("lang.label")}</p>
@@ -263,6 +280,7 @@ function AccountMenu({ email, onSignOut }: { email: string | null; onSignOut: ()
 function PhoneTabs({ path, developer, onSignOut, peek = false, preview = false }: { path: string; developer: boolean; onSignOut: () => void | Promise<void>; peek?: boolean; preview?: boolean }) {
   const t = useT();
   const requestLeave = useStudioRequestLeave();
+  const ws = useWorkspace();
   const [more, setMore] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -318,7 +336,7 @@ function PhoneTabs({ path, developer, onSignOut, peek = false, preview = false }
             {sheetLink("/dashboard/playlists", "dash.nav.playlists", IconList)}
             {sheetLink("/dashboard/notifications", "dash.nav.notifications", IconBell)}
             {/* Peek: More lists Overview, Playlists, Notifications, Analytics and Account (Brand Kit stays under Account). */}
-            {peek ? sheetLink("/dashboard/analytics", "an.title", IconChart) : null}
+            {peek && canSeeAnalytics(ws) ? sheetLink("/dashboard/analytics", "an.title", IconChart) : null}
             {sheetLink("/dashboard/account", "dash.nav.account", IconGear)}
             {peek ? null : sheetLink("/dashboard/account/brand-kit", "dash.nav.brandKit", IconBrush)}
             {developer ? sheetLink("/developer/analytics", "dash.nav.developer", IconChart) : null}

@@ -26,6 +26,7 @@ import { BillingStatusBanner, type EntitlementsStatus } from "@/components/billi
 import { usePeekWeb } from "@/lib/peek-flag";
 import { PeekMyScreens } from "@/components/peek/my-screens-view";
 import { PeekReconnectFocus } from "@/components/peek/reconnect-focus";
+import { CanEdit } from "@/components/workspace";
 
 export function MyScreens({ fixture }: { fixture?: { displays: DisplayItem[]; groups?: ScreenGroupItem[] } } = {}) {
   const t = useT();
@@ -65,7 +66,7 @@ export function MyScreens({ fixture }: { fixture?: { displays: DisplayItem[]; gr
     <section className="min-w-0 overflow-x-clip">
       {confirm.node}
       <PageHeader compact title={t("screens.title")} lede={t("screens.lede")}
-        action={<Link href="/dashboard/screens/add#add-screen" className="btn btn-primary min-h-11">{t("screens.add")}</Link>}
+        action={<CanEdit><Link href="/dashboard/screens/add#add-screen" className="btn btn-primary min-h-11">{t("screens.add")}</Link></CanEdit>}
       />
       {!fixture && entitlements.data ? <div className="mb-3"><BillingStatusBanner entitlements={entitlements.data} /></div> : null}
       {list.length ? (
@@ -128,7 +129,7 @@ export function MyScreens({ fixture }: { fixture?: { displays: DisplayItem[]; gr
                 ) : null}
                 {/* Redesign phase 2: one primary action; Schedule, Edit playlist and the screen page sit in the ⋯ menu. */}
                 <div className="mt-auto pt-3 flex items-center gap-2" data-testid="screen-card-actions">
-                  <Link className="btn btn-primary min-h-11" href={`/dashboard/screens/${display.id}?panel=change`}>{t("sa.change")}</Link>
+                  <CanEdit><Link className="btn btn-primary min-h-11" href={`/dashboard/screens/${display.id}?panel=change`}>{t("sa.change")}</Link></CanEdit>
                   <span className="flex-1" />
                   <OverflowMenu label={t("screens.moreFor", { name: display.name })} testId="screen-card-menu" items={[
                     { href: `/dashboard/screens/${display.id}?panel=schedule`, label: t("sa.schedule"), icon: <IconCalendar /> },
@@ -288,7 +289,7 @@ export function ScreenGroups({ fixture, startCreating = false }: {
   return (
     <section className="min-w-0 overflow-x-clip">
       <PageHeader compact title={t("groups.title")} lede={t("groups.lede")}
-        action={<button type="button" className="btn btn-primary min-h-11" onClick={() => { setCreating(true); setError(null); }}>{t("groups.new")}</button>}
+        action={<CanEdit><button type="button" className="btn btn-primary min-h-11" onClick={() => { setCreating(true); setError(null); }}>{t("groups.new")}</button></CanEdit>}
       />
       <p className="text-sm mb-4"><Link href="/dashboard/screens" className="font-semibold text-primary underline underline-offset-4">{t("screens.all")}</Link></p>
       {creating ? (
@@ -310,7 +311,7 @@ export function ScreenGroups({ fixture, startCreating = false }: {
       {!groups.data ? <LoadState error={groups.error} label={t("groups.loading")} /> : groups.data.length === 0 ? (
         <EmptyState title={t("groups.emptyTitle")}>
           <p>{t("groups.emptyBody")}</p>
-          <button type="button" className="btn btn-primary min-h-11 mt-4" onClick={() => { setCreating(true); setError(null); }}>{t("groups.new")}</button>
+          <CanEdit><button type="button" className="btn btn-primary min-h-11 mt-4" onClick={() => { setCreating(true); setError(null); }}>{t("groups.new")}</button></CanEdit>
         </EmptyState>
       ) : (
         <ul className="grid gap-3">

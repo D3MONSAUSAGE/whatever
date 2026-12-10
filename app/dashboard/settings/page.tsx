@@ -11,6 +11,7 @@ import { useToast } from "@/components/toast";
 import { useConfirm } from "@/components/confirm";
 import { friendlyAuthError, MIN_PASSWORD } from "@/components/auth-frame";
 import { useLocale, useT } from "@/lib/i18n/client";
+import { RoleBadge, useWorkspace } from "@/components/workspace";
 
 const NAME_MAX = 60;
 
@@ -20,6 +21,8 @@ export default function Settings() {
   const confirm = useConfirm();
   const { locale, t } = useLocale();
   const requiredMsg = useRequiredMessage();
+  // PAN-48 Phase 2: business name for owner/admin, billing and deletion for the owner only.
+  const { permissions, role } = useWorkspace();
   const [origin, setOrigin] = useState("");
   const [email, setEmail] = useState<string | null>(null);
   const [savedName, setSavedName] = useState("");
@@ -116,23 +119,26 @@ export default function Settings() {
             <dl className="divide-y divide-line">
               <Row label={t("settings.email")}>{email ?? me.data?.email ?? <span className="skeleton inline-block h-5 w-48 align-middle" />}</Row>
               <Row label={t("settings.business")}>{me.data ? (me.data.accountName || <span className="text-muted">{t("settings.notSet")}</span>) : <span className="skeleton inline-block h-5 w-32 align-middle" />}</Row>
+              <Row label={t("team.yourRole")}><RoleBadge role={role} /></Row>
               <Row label={t("settings.pairTv")}><span className="break-all">{origin}/pair</span></Row>
               <Row label={t("settings.samePlayer")}><span className="break-all">{origin}/tv</span></Row>
             </dl>
           )}
         </div>
 
-        <BusinessForm current={me.data?.accountName ?? null} onSaved={() => me.reload()} />
+        {permissions.canEditSettings ? <BusinessForm current={me.data?.accountName ?? null} onSaved={() => me.reload()} /> : null}
 
-        <AlertSettings />
+        <Link href="/dashboard/settings/team" className="card p-5 block font-semibold" data-testid="team-link">{t("team.settingsLink")}</Link>
 
-        <div className="card p-5 flex flex-wrap items-center justify-between gap-3">
+        {permissions.canEditContent ? <AlertSettings /> : null}
+
+        {permissions.canManageBilling ? <div className="card p-5 flex flex-wrap items-center justify-between gap-3">
           <Link href="/dashboard/billing" className="font-semibold" data-testid="billing-link">{t("settings.planBilling")}</Link>
           <ManageBilling className="btn-quiet" />
           {locale !== "en" ? <p className="text-sm text-muted w-full" lang={locale} data-testid="english-only-note">{t("common.englishOnlyNote")}</p> : null}
-        </div>
+        </div> : null}
         <Link href="/support" className="card p-5 block font-semibold" data-testid="support-link">{t("settings.help")}</Link>
-        <Link href="/dashboard/settings/delete" className="card p-5 block font-semibold text-danger" data-testid="delete-account-link">{t("settings.deleteLink")}</Link>
+        {permissions.canDeleteAccount ? <Link href="/dashboard/settings/delete" className="card p-5 block font-semibold text-danger" data-testid="delete-account-link">{t("settings.deleteLink")}</Link> : null}
         <form className="card p-5" onSubmit={saveName} aria-labelledby="name-heading">
           <h2 id="name-heading" className="font-semibold">{t("settings.displayName")}</h2>
           <p className="text-sm text-muted mt-1 mb-3">{t("settings.displayNameHelp")}</p>

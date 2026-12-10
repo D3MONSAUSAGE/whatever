@@ -38,6 +38,7 @@ import { blockDescriptionEnter, canAddItem, canAddSection, firstNamelessItem, se
 import { ItemNotes, MenuLimits, OrderButtons, ProductCard, useOpenItem } from "@/components/menu-item-fields";
 import { BOARD_FONTS, isBoardFont } from "@/lib/board-fonts";
 import { ZoneVideo } from "@/components/zone-video";
+import { workspaceHeaders } from "@/lib/workspace";
 
 /** Isolated signed-out preview keeps the photo as a data URL in the browser. This is not the account-library 15 MB limit. */
 export const ISOLATED_STUDIO_PHOTO_MAX_BYTES = 1_500_000;
@@ -324,7 +325,7 @@ export function LayoutStudio({
       const nextScope = await resolveStudioScope(data.session);
       if (cancel) return;
       if (nextScope) setScope(nextScope);
-      const res = await fetch("/api/layout-studio", { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch("/api/layout-studio", { headers: { Authorization: `Bearer ${token}`, ...workspaceHeaders() } });
       if (!res.ok || cancel) return;
       const loaded = readAccountStudio(await res.json().catch(() => null));
       if (!loaded || cancel) return;

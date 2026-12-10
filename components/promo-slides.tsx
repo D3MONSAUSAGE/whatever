@@ -11,6 +11,7 @@ import { IconImage } from "@/components/icons";
 import { artImages, type MenuBoard } from "@/components/menu-boards";
 import { BrandSummary, type BrandKitFixture } from "@/components/brand-kit";
 import { PROMO_LIMITS, PROMO_TEMPLATES, placeholderFields, samplePromoFor, type PromoContent, type PromoTemplate } from "@/lib/promo-templates";
+import { workspaceHeaders } from "@/lib/workspace";
 
 export type Promo = {
   id: string; name: string; template: PromoTemplate; content: PromoContent | null; mediaId: string | null; imageUrl: string | null;
@@ -230,7 +231,7 @@ function PromoEditor({ draft, setDraft, images, onSaved, onError, previewSrc, re
         const token = await authToken();
         const res = await fetch("/api/promos/preview", {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...workspaceHeaders() },
           body: JSON.stringify({ template: draft.template, content: draft.content }),
         });
         if (!res.ok) {

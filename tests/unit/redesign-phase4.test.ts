@@ -6,7 +6,7 @@ import { es } from "@/lib/i18n/es";
 
 describe("redesign phase 4: Account section", () => {
   it("groups the existing Account pages under one tab bar without moving any URL", () => {
-    expect(ACCOUNT_TABS.map((tab) => tab.href)).toEqual(["/dashboard/account", "/dashboard/settings", "/dashboard/account/brand-kit", "/dashboard/billing"]);
+    expect(ACCOUNT_TABS.map((tab) => tab.href)).toEqual(["/dashboard/account", "/dashboard/settings", "/dashboard/settings/team", "/dashboard/account/brand-kit", "/dashboard/billing"]);
     expect(activeAccountTab("/dashboard/account")).toBe("overview");
     expect(activeAccountTab("/dashboard/account/brand-kit?x=1")).toBe("brand");
     expect(activeAccountTab("/dashboard/settings/delete")).toBe("settings");

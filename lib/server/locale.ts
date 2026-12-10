@@ -48,8 +48,12 @@ export async function sessionLocale(req: Request): Promise<Locale | null> {
  */
 // Returns the handler's own type so Next's route typing and the tests see the same signature.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function withLocalizedErrors<H extends (req: Request, ...rest: any[]) => Promise<Response>>(handler: H): H {
+export function withLocalizedErrors<H extends (req: Request, ...rest: any[]) => Promise<Response>>(handler: H, options: { accountLocale?: boolean } = {}): H {
+  // PAN-48 Phase 2: session-only routes (accepting an invite) pass accountLocale: false. Looking up the account locale
+  // runs requireAdmin, which would create an empty business for a brand-new invitee whose accept failed (expired,
+  // wrong email). Those errors use Accept-Language instead.
+  const resolve = options.accountLocale === false ? async () => null : sessionLocale;
   const wrapped = async (req: Request, ...rest: unknown[]): Promise<Response> =>
-    rewriteAndroidStatusCopy(req, await localizeError(req, await handler(req, ...rest), sessionLocale));
+    rewriteAndroidStatusCopy(req, await localizeError(req, await handler(req, ...rest), resolve));
   return wrapped as H;
 }

@@ -31,7 +31,7 @@ export type Store = {
   objects: Map<string, Uint8Array>;
   /** Missing key means "uploaded now". Null means the storage listing has no created_at. */
   objectTimes: Map<string, string | null>;
-  users: Map<string, { id: string; email: string }>;
+  users: Map<string, { id: string; email: string; confirmed?: boolean }>;
 };
 
 const TABLE_NAMES = [
@@ -1161,7 +1161,8 @@ export function createFakeDb() {
       async getUser(jwt: string) {
         const user = store.users.get(jwt);
         if (!user) return { data: { user: null }, error: { message: "invalid session" } };
-        return { data: { user: { id: user.id, email: user.email } }, error: null };
+        // Like GoTrue: email_confirmed_at is present only once the address is confirmed.
+        return { data: { user: { id: user.id, email: user.email, ...(user.confirmed === false ? {} : { email_confirmed_at: "2026-01-01T00:00:00Z" }) } }, error: null };
       },
       admin: {
         async getUserById(id: string) {
@@ -1294,8 +1295,8 @@ export function createFakeDb() {
   return {
     client: client as unknown as SupabaseClient,
     store,
-    addUser(token: string, id: string, email: string) {
-      store.users.set(token, { id, email });
+    addUser(token: string, id: string, email: string, opts: { confirmed?: boolean } = {}) {
+      store.users.set(token, { id, email, confirmed: opts.confirmed });
     },
   };
 }

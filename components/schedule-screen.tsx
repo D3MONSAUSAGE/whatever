@@ -17,6 +17,7 @@ import {
 import { useToast } from "@/components/toast";
 import { useConfirm } from "@/components/confirm";
 import { IconCalendar } from "@/components/icons";
+import { CanEdit } from "@/components/workspace";
 import { EmptyState, LoadState, PageHeader , LimitNote, atLimit, useRequiredMessage } from "@/components/ui";
 import { formatClock12 } from "@/lib/clock";
 import { ScheduleViews } from "@/components/schedule-views";
@@ -280,6 +281,7 @@ function Locations({
   return (
     <div className="mb-10">
       <SectionHead title={t("ss.locations")} count={locations?.length} />
+      <CanEdit>
       <form className="ps-form-card" aria-label={t("ss.addLocation")} onSubmit={(event) => { event.preventDefault(); onCreate(name, timezone); setName(""); }}>
         <label className="text-sm font-semibold">{t("ss.locationName")}
           <input className="field mt-1" value={name} onChange={(event) => setName(event.target.value)} required {...requiredMsg} maxLength={80} />
@@ -288,6 +290,7 @@ function Locations({
         <LimitNote count={locations?.length} max={50} noun="locations" nounKey="ss.noun.locations" />
         <button type="submit" className="btn btn-primary w-fit" disabled={atLimit(locations?.length, 50)}>{t("ss.addLocation")}</button>
       </form>
+      </CanEdit>
       {!locations ? <LoadState error={error} label={t("ss.loadingLocations")} /> : locations.length === 0 ? (
         <EmptyState title={t("ss.noLocations")}>{t("ss.noLocationsBody")}</EmptyState>
       ) : (
@@ -357,6 +360,7 @@ function Groups({
   return (
     <div className="mb-10">
       <SectionHead title={t("ss.groups")} count={groups?.length} />
+      <CanEdit>
       <form className="ps-form-card" aria-label={t("ss.createGroup")} onSubmit={(event) => { event.preventDefault(); onCreate(name, picked); setName(""); setPicked([]); }}>
         <label className="text-sm font-semibold">{t("ss.groupName")}
           <input className="field mt-1" value={name} onChange={(event) => setName(event.target.value)} required {...requiredMsg} maxLength={80} />
@@ -365,6 +369,7 @@ function Groups({
         <LimitNote count={groups?.length} max={100} noun="screen groups" nounKey="groups.limitNoun" />
         <button type="submit" className="btn btn-primary w-fit" disabled={atLimit(groups?.length, 100)}>{t("ss.createGroup")}</button>
       </form>
+      </CanEdit>
       {!groups ? <LoadState error={error} label={t("ss.loadingGroups")} /> : groups.length === 0 ? (
         <EmptyState title={t("ss.noGroups")}>{t("ss.groupsNote")}</EmptyState>
       ) : (
@@ -471,6 +476,7 @@ function Rules({
   return (
     <div className="mb-10">
       <SectionHead title={t("ss.schedules")} count={schedules?.length} />
+      <CanEdit>
       <form
         className="ps-form-card"
         aria-label={t("ss.addSchedule")}
@@ -590,6 +596,7 @@ function Rules({
         <LimitNote count={schedules?.length} max={200} noun="schedules" nounKey="ss.noun.schedules" />
         <button type="submit" className="btn btn-primary w-fit" disabled={atLimit(schedules?.length, 200)}>{t("ss.addSchedule")}</button>
       </form>
+      </CanEdit>
       {!schedules ? <LoadState error={error} label={t("ss.loadingSchedules")} /> : schedules.length === 0 ? (
         <EmptyState title={t("ss.noSchedules")}>{t("ss.noSchedulesBody")}</EmptyState>
       ) : (

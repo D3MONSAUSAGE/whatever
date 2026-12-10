@@ -9,6 +9,7 @@ import { blobToBase64, prepareVideo, uploadToSignedUrl } from "@/lib/prepare-vid
 import { useToast } from "@/components/toast";
 import { UPLOAD_SUCCESS_TOAST_MS, bannerJobs, uploadSuccessCopy } from "@/lib/upload-notice";
 import { makeT, type T } from "@/lib/i18n";
+import { workspaceHeaders } from "@/lib/workspace";
 
 const EN: T = makeT("en");
 
@@ -280,7 +281,7 @@ async function finishPresentation(
     for (let attempt = 0; attempt < 4; attempt++) {
       const res = await fetch("/api/media/presentation/complete", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...workspaceHeaders() },
         body: JSON.stringify({ mediaId, fileName, asGroup: true, createPlaylist: false }),
       });
       const payload = await res.json().catch(() => ({})) as { error?: string; slideCount?: number; playlistId?: string | null; processingStatus?: string };

@@ -14,6 +14,7 @@ import type { T } from "@/lib/i18n";
 import { LoadState, Stat } from "@/components/ui";
 import { SetupTracker } from "@/components/setup-tracker";
 import { buildV2State, type OnboardingV2State } from "@/lib/onboarding";
+import { CanEdit } from "@/components/workspace";
 
 export type OverviewFixture = {
   displays: DisplayItem[];
@@ -73,9 +74,11 @@ export function OverviewScreen({ fixture }: { fixture?: OverviewFixture }) {
             <p className="mt-1.5 text-sm md:text-[15px] text-white/80 max-w-xl">{t("ov.lede")}</p>
           </div>
           <div className="flex flex-wrap gap-2 w-full lg:w-auto">
-            <Link href="/dashboard/media" className="btn btn-quiet min-h-11">{t("ov.upload")}</Link>
-            <Link href="/dashboard/media/menus?new=1" className="btn btn-quiet min-h-11">{t("mb.new")}</Link>
-            <Link href="/dashboard/screens/add#add-screen" className="btn btn-primary min-h-11">{t("screens.add")}</Link>
+            <CanEdit>
+              <Link href="/dashboard/media" className="btn btn-quiet min-h-11">{t("ov.upload")}</Link>
+              <Link href="/dashboard/media/menus?new=1" className="btn btn-quiet min-h-11">{t("mb.new")}</Link>
+              <Link href="/dashboard/screens/add#add-screen" className="btn btn-primary min-h-11">{t("screens.add")}</Link>
+            </CanEdit>
           </div>
         </div>
       </div>
@@ -180,9 +183,11 @@ function OverviewBody({
               );
             })}
           </ul>
-          <p className="mt-3 text-sm">
-            <Link href="/dashboard/analytics" className="font-semibold text-primary underline underline-offset-4" data-testid="overview-activity-link">{t("ov.activityLink")}</Link>
-          </p>
+          <CanEdit>
+            <p className="mt-3 text-sm">
+              <Link href="/dashboard/analytics" className="font-semibold text-primary underline underline-offset-4" data-testid="overview-activity-link">{t("ov.activityLink")}</Link>
+            </p>
+          </CanEdit>
         </div>
       )}
     </Wrap>

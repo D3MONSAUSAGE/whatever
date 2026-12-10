@@ -32,6 +32,7 @@ import { makeT, type T } from "@/lib/i18n";
 import { boardKindLabel } from "@/lib/menu-board-label";
 import { usePeekWeb } from "@/lib/peek-flag";
 import { PeekMenuBoardsList } from "@/components/peek/menu-boards-view";
+import { CanEdit } from "@/components/workspace";
 
 export type { Brand };
 export { artImages };
@@ -269,7 +270,7 @@ export function MenuBoards({
             eyebrow={t("mb.eyebrow")}
             icon={<IconImage />}
             lede={t("mb.lede")}
-            action={<button type="button" className="btn btn-primary" onClick={startNew} disabled={atLimit(menus.data?.menus.length, 100)}>{t("mb.new")}</button>}
+            action={<CanEdit><button type="button" className="btn btn-primary" onClick={startNew} disabled={atLimit(menus.data?.menus.length, 100)}>{t("mb.new")}</button></CanEdit>}
           />
           <p className="text-sm text-muted mb-4">
             <Link href="/dashboard/schedule#day-parts" className="font-semibold text-primary underline underline-offset-4">{t("mb.dayParts")}</Link>

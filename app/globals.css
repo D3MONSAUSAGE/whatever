@@ -364,3 +364,14 @@ main.shell-main:not(.studio-shell) h2 { font-family: var(--font-display); letter
 @keyframes pk-ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .pk-ticker-track { animation-name: pk-ticker-scroll; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .pk-ticker-track { animation-play-state: paused; } }
+
+/* PAN-48 Phase 2: workspace header (business switcher + role badge), invite banner and Team settings. */
+.ws-header { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ws-switcher { max-width: 13rem; min-height: 36px; padding: 0 30px 0 12px; border: 1px solid var(--color-line); border-radius: 999px; background: #fff; font-size: 13px; font-weight: 600; color: var(--color-ink); text-overflow: ellipsis; }
+@media (max-width: 480px) { .ws-switcher { max-width: 8.5rem; } }
+.ws-role-badge { background: color-mix(in srgb, var(--color-primary) 12%, white); color: var(--color-primary); }
+.ws-invite-banner { background: color-mix(in srgb, var(--color-primary) 10%, white); color: var(--color-ink); border: 1px solid color-mix(in srgb, var(--color-primary) 25%, white); border-radius: 14px; padding: 0.75rem 1rem; }
+.team-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.875rem 1.25rem; }
+.team-link-box { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.5rem; }
+.team-link-box input { flex: 1; min-width: 0; min-height: 40px; font-size: 13px; }
+.role-help { display: grid; gap: 0.35rem; font-size: 0.875rem; color: var(--color-muted); }

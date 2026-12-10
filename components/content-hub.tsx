@@ -13,6 +13,7 @@ import {
   type ContentRecentItem,
 } from "@/lib/content-hub";
 import { unifiedEditorPath } from "@/lib/menu-board-unify";
+import { CanEdit } from "@/components/workspace";
 
 type MenuRow = { id: string; name: string };
 type PromoRow = { id: string; name: string };
@@ -45,11 +46,13 @@ export function ContentHub({ pathOverride, fixture }: { pathOverride?: string; f
               </h2>
               <p className="text-sm text-muted mt-1">{t(`hub.${category.id}.lede`)}</p>
             </div>
-            <div>
-              <Link href={category.createHref} className="btn btn-primary min-h-11" data-testid={`content-create-${category.id}`}>
-                {t(`hub.${category.id}.create`)}
-              </Link>
-            </div>
+            <CanEdit>
+              <div>
+                <Link href={category.createHref} className="btn btn-primary min-h-11" data-testid={`content-create-${category.id}`}>
+                  {t(`hub.${category.id}.create`)}
+                </Link>
+              </div>
+            </CanEdit>
             <RecentList category={category} items={recentFor(recent, category.id)} />
           </li>
         ))}

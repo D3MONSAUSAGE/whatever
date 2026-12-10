@@ -5,10 +5,17 @@ import { api, useApi } from "@/lib/api";
 import { PageHeader, LoadState } from "@/components/ui";
 import { getSupabase } from "@/lib/supabase-browser";
 import { useLocale } from "@/lib/i18n/client";
+import { PermissionGate } from "@/components/workspace";
 
 type Status = { enabled: boolean; delayDays: number; request: { status: string; scheduled_for: string } | null };
 
+/** PAN-48 Phase 2: deleting the business is the owner's alone. */
 export default function DeleteAccount() {
+  const { t } = useLocale();
+  return <PermissionGate need="canDeleteAccount" title={t("del.title")}><DeleteAccountPage /></PermissionGate>;
+}
+
+function DeleteAccountPage() {
   const s = useApi<Status>("/api/account/deletion");
   const { t, locale } = useLocale();
   const [confirm, setConfirm] = useState("");

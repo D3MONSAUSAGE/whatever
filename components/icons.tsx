@@ -126,3 +126,4 @@ export function IconDown() { return <svg {...STROKE}><path d="M6 9l6 6 6-6" /></
 export function IconCopy() { return <svg {...STROKE}><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h8" /></svg>; }
 export function IconEye() { return <svg {...STROKE}><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>; }
 export function IconSearch() { return <svg {...STROKE}><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></svg>; }
+export function IconUsers() { return <svg {...STROKE}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-3-5.5" /></svg>; }

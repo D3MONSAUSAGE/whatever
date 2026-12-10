@@ -15,7 +15,8 @@ export type ConfirmType = (typeof CONFIRM_TYPES)[number] & EmailOtpType;
 export const NEXT_HOSTS = ["pekkotv.com", "www.pekkotv.com", "pantalla-chi.vercel.app"] as const;
 
 /** Same-site paths a link may land on after confirming. */
-const SAFE_PATH = /^\/(dashboard(\/[A-Za-z0-9/_-]*)?|reset-password)(\?[^#]*)?$/;
+// PAN-48 Phase 2: /invite/<token> too, so a teammate who signs up from an invite comes back to accept it.
+const SAFE_PATH = /^\/(dashboard(\/[A-Za-z0-9/_-]*)?|reset-password)(\?[^#]*)?$|^\/invite\/[A-Za-z0-9_-]{16,200}$/;
 
 export function isConfirmType(value: string | null | undefined): value is ConfirmType {
   return (CONFIRM_TYPES as readonly string[]).includes(value ?? "");

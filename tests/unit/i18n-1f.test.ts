@@ -133,10 +133,10 @@ describe("I18N-1F-07: the device language is adopted only by a new account", () 
   it("GET /api/me adds newAccount without changing the other fields", async () => {
     state.createdAt = new Date(Date.now() - 3_600_000).toISOString();
     let body = await (await getMe(new Request("https://pekkotv.com/api/me", { headers: { authorization: "Bearer x" } }))).json();
-    const { accountId, role, permissions, accounts, ...rest } = body;
+    const { accountId, role, permissions, accounts, pendingInvites, ...rest } = body;
     expect(rest).toEqual({ email: "owner@example.com", accountName: "QA Café", locale: "en", localeChosen: false, newAccount: true });
     // PAN-48 additive fields only.
-    expect({ accountId, role, canManageBilling: permissions.canManageBilling, accounts: accounts.length }).toEqual({ accountId: "acct-1", role: "owner", canManageBilling: true, accounts: 1 });
+    expect({ accountId, role, canManageBilling: permissions.canManageBilling, accounts: accounts.length, pendingInvites }).toEqual({ accountId: "acct-1", role: "owner", canManageBilling: true, accounts: 1, pendingInvites: [] });
     state.createdAt = "2026-11-01T00:00:00Z";
     state.locale = "es";
     body = await (await getMe(new Request("https://pekkotv.com/api/me", { headers: { authorization: "Bearer x" } }))).json();
