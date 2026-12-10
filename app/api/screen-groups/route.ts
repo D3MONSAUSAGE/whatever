@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { isMissingSchema, SCHEDULES_UNAVAILABLE } from "@/lib/server/schema";
 import { normalizePlaylistName } from "@/lib/server/validate";
@@ -17,6 +18,8 @@ const MAX_GROUPS = 100;
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const groups = await db()
     .from("screen_groups")
     .select("id, name, updated_at, created_at")
@@ -52,6 +55,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const body = await readJson(req);

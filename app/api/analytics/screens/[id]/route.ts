@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { fail, json } from "@/lib/server/http";
 import { isUuid } from "@/lib/server/crypto";
 import {
@@ -16,6 +17,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = withLocalizedErrors(async function GET(req: Request, { params }: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const { id } = await params;
   if (!isUuid(id)) return fail("Screen not found.", 404);
   const all = await loadDisplays(admin.accountId);

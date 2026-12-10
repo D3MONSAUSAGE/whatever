@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { isUuid } from "@/lib/server/crypto";
 import { fail, json, readJson } from "@/lib/server/http";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const body = await readJson(req);

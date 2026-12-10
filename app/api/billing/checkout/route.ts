@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { enforceLimit, fail, json, readJson } from "@/lib/server/http";
 import { isMissingSchema } from "@/lib/server/schema";
 import { CHECKOUT_CLEAR_PATCH, checkoutPendingFromRow, checkoutSessionPatch, expireOwnCheckoutSession, writeAccountBillingPatch } from "@/lib/server/billing-status";
@@ -18,6 +19,8 @@ export async function POST(req: Request) {
   if (!s) return json({ error: "Checkout isn't available yet.", code: "billing_unavailable" }, 503);
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.owner, () => json({ error: "Only the account owner can change the plan.", code: "not_owner" }, 403));
+  if (roleDenied) return roleDenied;
   const limited = await enforceLimit(`checkout:${admin.userId}`, 600, 10, "Too many attempts. Try again shortly.");
   if (limited) return limited;
   const body = await readJson(req);

@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { fail, json } from "@/lib/server/http";
 import { analyticsFail } from "@/lib/server/analytics-routes";
 import { isMissingSchema } from "@/lib/server/schema";
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const params = new URL(req.url).searchParams;
   const limit = Math.min(100, Math.max(1, Number(params.get("limit") || "50") || 50));
   const before = params.get("before");

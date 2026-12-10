@@ -1,4 +1,5 @@
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { json } from "@/lib/server/http";
 import { withLocalizedErrors } from "@/lib/server/locale";
 import { getBrand } from "@/lib/server/brand";
@@ -17,6 +18,8 @@ export const dynamic = "force-dynamic";
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   // A Brand Kit that can't be read leaves the seeds unbranded (the web gallery does the same with no kit).
   const brand = await getBrand(admin.accountId).catch(() => "error" as const);
   const catalog = buildCatalog(brand === "error" ? null : brand);

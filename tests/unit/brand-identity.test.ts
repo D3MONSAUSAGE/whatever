@@ -22,7 +22,8 @@ import { hasUnsavedEdits } from "@/lib/menu-board-unify";
 
 // Updated intentionally (per-item photos PR): apply-to-all now skips Layout Studio/template boards, which the
 // classic renderer would overwrite. Classic menus and promos are re-rendered exactly as before.
-const APPLY_SHA = "0bf1c0742f26751981549cfdbc270f372b34de1e73616ad90518a649ec721274";
+// PAN-48 Team Access: the only change since the original pin is the team role guard (owner/admin/editor).
+const APPLY_SHA = "d0bd2b44517517428c1ee9e6b8e663af97807f3ce6dfa987f78be99da64a41b4";
 const PLAYER_SHA = "9698897c8ec96358e06021ec2769e09e7a3dd7e898f6302c5444dbfac443641d"; // PAN-41: never-blank stage (PAN-40: ticker-canvas boards (PAN-38: board ticker in the band (PAN-37: scrolling ticker band; PR C: vertical framing, pairing code fit, viewport report)
 
 const stored: BrandRecord = {

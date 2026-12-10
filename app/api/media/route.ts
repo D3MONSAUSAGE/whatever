@@ -1,6 +1,7 @@
 import { BUCKET, db } from "@/lib/server/supabase";
 import { fetchAll, inChunks, matches, pageOf, parseListQuery, signAll } from "@/lib/server/paging";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { checkImage } from "@/lib/server/images";
 import { MAX_UPLOAD_BYTES, UPLOAD_MAX_PER_USER, UPLOAD_RATE_MESSAGE, UPLOAD_WINDOW_SECONDS } from "@/lib/server/limits";
@@ -40,6 +41,8 @@ const isPromoFile = (name: string) => name.endsWith("(promo).png");
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const query = parseListQuery(req);
 
   const usage = await usageByMedia(admin.accountId);
@@ -199,6 +202,8 @@ type MediaRow = {
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
 

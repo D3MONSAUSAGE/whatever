@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { isUuid } from "@/lib/server/crypto";
 import { isMissingSchema, SCHEDULES_UNAVAILABLE } from "@/lib/server/schema";
 import { loadRulesForDisplay } from "@/lib/server/playback";
@@ -15,6 +16,8 @@ const RESOLUTION = "A rule on this screen beats a rule on a group. Higher priori
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const url = new URL(req.url);
   const displayId = url.searchParams.get("displayId") || "";
   if (!isUuid(displayId)) return fail("Display not found.", 404);

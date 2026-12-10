@@ -1,5 +1,6 @@
 import { BUCKET, db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { isUuid } from "@/lib/server/crypto";
 import { fail, json, readJson } from "@/lib/server/http";
@@ -15,6 +16,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = withLocalizedErrors(async function GET(req: Request, ctx: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   if (!(await presentationGroupsReady())) return fail(GROUPS_UNAVAILABLE, 503);
   const { id } = await ctx.params;
   if (!isUuid(id)) return fail("Presentation not found.", 404);
@@ -24,6 +27,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request, ctx: Ctx
 export const PATCH = withLocalizedErrors(async function PATCH(req: Request, ctx: Ctx) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   if (!(await presentationGroupsReady())) return fail(GROUPS_UNAVAILABLE, 503);

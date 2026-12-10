@@ -1,10 +1,12 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
 import { fail, json, readJson } from "@/lib/server/http";
 import { isMissingSchema } from "@/lib/server/schema";
 import { stripControls } from "@/lib/server/validate";
 import { accountLocale, withLocalizedErrors } from "@/lib/server/locale";
 import { DEFAULT_LOCALE, isLocale, isNewAccount } from "@/lib/i18n/locales";
+import { accountsForUser } from "@/lib/server/team";
+import { ROLE_GROUPS, permissionsForRole } from "@/lib/team-roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,13 +16,18 @@ export const dynamic = "force-dynamic";
  * localeChosen is false until the owner picks a language (or before 0028).
  * newAccount (I18N-1F, additive): true for accounts created in the last 24 h. Only then does the web adopt the
  * language picked before sign-up, so a device's cookie never sets the language of an older account.
+ * PAN-48 (additive): accountId, role, permissions {canManageBilling, canDeleteAccount, canManageTeam, canEditSettings,
+ * canEditContent, canManageScreens, canPresent}, accounts [{id, name, role}].
  */
 export const GET = withLocalizedErrors(async (req: Request) => {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
-  const [{ data }, locale] = await Promise.all([
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
+  const [{ data }, locale, accounts] = await Promise.all([
     db().from("accounts").select("name, created_at").eq("id", admin.accountId).single(),
     accountLocale(admin.accountId),
+    accountsForUser(admin),
   ]);
   return json({
     email: admin.email,
@@ -28,6 +35,12 @@ export const GET = withLocalizedErrors(async (req: Request) => {
     locale: locale ?? DEFAULT_LOCALE,
     localeChosen: locale !== null,
     newAccount: isNewAccount((data as { created_at?: string | null } | null)?.created_at),
+    // PAN-48 Team Access (additive): the business this request acts on, the caller's role there, what that role
+    // allows, and every business they belong to (send one as X-Account-Id to switch).
+    accountId: admin.accountId,
+    role: admin.role,
+    permissions: permissionsForRole(admin.role),
+    accounts,
   });
 });
 
@@ -39,6 +52,8 @@ export const GET = withLocalizedErrors(async (req: Request) => {
 export const PATCH = withLocalizedErrors(async (req: Request) => {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.settings);
+  if (roleDenied) return roleDenied;
   const body = await readJson(req);
   const hasLocale = body.locale !== undefined;
   const hasName = body.accountName !== undefined || !hasLocale;

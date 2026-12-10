@@ -24,6 +24,8 @@ export type Store = {
   video_conversion_jobs: Row[];
   video_conversion_months: Row[];
   activity_events: Row[];
+  account_members: Row[];
+  account_invites: Row[];
   /** Columns that "don't exist yet" (a migration not applied): selecting or updating them fails with 42703. */
   missingColumns: Set<string>;
   objects: Map<string, Uint8Array>;
@@ -37,6 +39,7 @@ const TABLE_NAMES = [
   "pairing_sessions", "rate_limits", "screen_groups", "screen_group_members", "schedules", "promos",
   "display_playback", "display_commands", "menus", "push_devices", "brand_kits",
   "video_conversion_jobs", "video_conversion_months", "activity_events",
+  "account_members", "account_invites",
 ] as const;
 type TableName = (typeof TABLE_NAMES)[number];
 
@@ -66,6 +69,25 @@ function insertRow(store: Store, table: TableName, row: Row) {
   if (table === "pairing_sessions" && (row.status ?? "pending") === "pending") {
     const dup = store.pairing_sessions.some((s) => s.status === "pending" && s.code_hash === row.code_hash);
     if (dup) return { error: { message: "duplicate key", code: "23505" } as { message: string; code: string } };
+  }
+  if (table === "account_members") {
+    // PK (account_id, user_id), like 0044. No id column.
+    if (store.account_members.some((m) => m.account_id === row.account_id && m.user_id === row.user_id)) {
+      return { error: { message: 'duplicate key value violates unique constraint "account_members_pkey"', code: "23505" } as { message: string; code: string } };
+    }
+    if (!row.created_at) row.created_at = new Date().toISOString();
+    if (row.invited_by === undefined) row.invited_by = null;
+    store.account_members.push(row);
+    return { row, error: null as null };
+  }
+  if (table === "account_invites") {
+    // token_hash unique; one open invite per (account_id, lower(email)), like 0044.
+    const email = String(row.email ?? "").toLowerCase();
+    const clash = store.account_invites.some((i) => i.token_hash === row.token_hash
+      || (i.account_id === row.account_id && String(i.email).toLowerCase() === email && i.accepted_at == null && i.revoked_at == null));
+    if (clash) return { error: { message: "duplicate key value violates unique constraint", code: "23505" } as { message: string; code: string } };
+    if (row.accepted_at === undefined) row.accepted_at = null;
+    if (row.revoked_at === undefined) row.revoked_at = null;
   }
   if (!row.id) row.id = crypto.randomUUID();
   // media.id is a primary key. A second insert has to fail the way Postgres does (23505)
@@ -272,6 +294,31 @@ class Query implements PromiseLike<{ data: unknown; error: { message: string; co
   }
 }
 
+/** A table that doesn't exist yet: every query fails with PGRST205, like PostgREST before the migration. */
+class MissingTable implements PromiseLike<{ data: null; error: { message: string; code: string } }> {
+  constructor(private table: string) {}
+  select() { return this; }
+  insert() { return this; }
+  update() { return this; }
+  delete() { return this; }
+  eq() { return this; }
+  is() { return this; }
+  in() { return this; }
+  not() { return this; }
+  order() { return this; }
+  limit() { return this; }
+  range() { return this; }
+  single() { return this; }
+  maybeSingle() { return this; }
+  then<T1 = { data: null; error: { message: string; code: string } }, T2 = never>(
+    onfulfilled?: ((value: { data: null; error: { message: string; code: string } }) => T1 | PromiseLike<T1>) | null,
+    onrejected?: ((reason: unknown) => T2 | PromiseLike<T2>) | null,
+  ): PromiseLike<T1 | T2> {
+    const value = { data: null, error: { message: `Could not find the table 'public.${this.table}' in the schema cache`, code: "PGRST205" } };
+    return Promise.resolve(value).then(onfulfilled, onrejected);
+  }
+}
+
 function rateLimit(store: Store, key: string, windowSeconds: number, max: number) {
   const now = Date.now();
   let row = store.rate_limits.find((item) => item.key === key);
@@ -392,13 +439,27 @@ function rpc(store: Store, name: string, args: Record<string, unknown>) {
     return true;
   }
   if (name === "ensure_account") {
+    // Mirrors 0044: the owner is recorded in account_members; an invited teammate resolves to their business.
     const userId = String(args.p_user_id);
+    const addOwner = (accountId: unknown) => {
+      if (store.missingColumns.has("account_members")) return;
+      if (!store.account_members.some((m) => m.account_id === accountId && m.user_id === userId)) {
+        store.account_members.push({ account_id: accountId, user_id: userId, role: "owner", invited_by: null, created_at: new Date().toISOString() });
+      }
+    };
     const existing = store.accounts.find((account) => account.owner_user_id === userId);
-    if (existing) return existing.id;
+    if (existing) { addOwner(existing.id); return existing.id; }
+    if (!store.missingColumns.has("account_members")) {
+      const member = store.account_members
+        .filter((m) => m.user_id === userId)
+        .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || String(a.created_at).localeCompare(String(b.created_at)))[0];
+      if (member) return member.account_id;
+    }
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     store.accounts.push({ id, name: args.p_name, owner_user_id: userId, created_at: now });
     store.locations.push({ id: crypto.randomUUID(), account_id: id, name: "Main location", timezone: "UTC", created_at: now });
+    addOwner(id);
     return id;
   }
   if (name === "rate_limit_hit") {
@@ -1088,6 +1149,7 @@ export function createFakeDb() {
     push_devices: [], brand_kits: [],
     video_conversion_jobs: [], video_conversion_months: [],
     activity_events: [],
+    account_members: [], account_invites: [],
     missingColumns: new Set(),
     objects: new Map(),
     objectTimes: new Map(),
@@ -1101,9 +1163,18 @@ export function createFakeDb() {
         if (!user) return { data: { user: null }, error: { message: "invalid session" } };
         return { data: { user: { id: user.id, email: user.email } }, error: null };
       },
+      admin: {
+        async getUserById(id: string) {
+          const user = [...store.users.values()].find((u) => u.id === id);
+          if (!user) return { data: { user: null }, error: { message: "User not found" } };
+          return { data: { user: { id: user.id, email: user.email } }, error: null };
+        },
+      },
     },
     from(table: string) {
       if (!isTable(table)) throw new Error(`Unknown table ${table}`);
+      // missingColumns.add("account_members") simulates a database before 0044 (table absent).
+      if (store.missingColumns.has(table)) return new MissingTable(table);
       return new Query(store, table);
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {

@@ -1,5 +1,6 @@
 import { fail, json, readJson } from "@/lib/server/http";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { layoutStudioEnabled } from "@/lib/layout-studio";
 import { loadLayoutStudio, saveLayoutForAccount } from "@/lib/server/layout-boards";
@@ -18,6 +19,8 @@ export const GET = withLocalizedErrors(async function GET(req: Request) {
   if (!layoutStudioEnabled()) return fail("Not found", 404);
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   const loaded = await loadLayoutStudio(admin.accountId);
   if (loaded.status !== 200) return fail(loaded.error, loaded.status);
   return json({ boards: loaded.boards, legacy: loaded.legacy, library: loaded.library });
@@ -28,6 +31,8 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   if (!layoutStudioEnabled()) return fail("Not found", 404);
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const writeBlocked = await rejectSubscriptionWrite(admin.accountId, req);
   if (writeBlocked) return writeBlocked;
   const body = await readJson(req);

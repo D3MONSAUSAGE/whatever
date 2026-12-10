@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { enforceLimit, fail, json, readJson } from "@/lib/server/http";
 import { currentRequest, deletionEnabled, DELETION_DELAY_DAYS, passwordMatches } from "@/lib/server/account-deletion";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -12,7 +13,10 @@ const OFF = () => json({ error: "Self-service deletion isn't switched on yet. Co
 async function owner(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
-  // Only the account owner can request deletion of that account.
+  // Only the account owner can request deletion of that account (team role owner, then owner_user_id).
+  const notOwner = () => json({ error: "Only the account owner can delete this account.", code: "not_owner" }, 403);
+  const roleDenied = requireRole(admin, ROLE_GROUPS.owner, notOwner);
+  if (roleDenied) return roleDenied;
   const a = await db().from("accounts").select("id, owner_user_id").eq("id", admin.accountId).maybeSingle();
   if (a.error || !a.data) return fail("Couldn't load your account. Try again.", 500);
   if (a.data.owner_user_id !== admin.userId) return json({ error: "Only the account owner can delete this account.", code: "not_owner" }, 403);

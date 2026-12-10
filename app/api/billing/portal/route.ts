@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { fail, json } from "@/lib/server/http";
 import { portalAccess, portalReturnUrl, portalSessionParams, stripe } from "@/lib/server/stripe";
 
@@ -14,6 +15,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.owner, () => json({ error: "Only the account owner can manage billing.", code: "not_owner" }, 403));
+  if (roleDenied) return roleDenied;
   const a = await db().from("accounts").select("id, owner_user_id, stripe_customer_id").eq("id", admin.accountId).maybeSingle();
   if (a.error || !a.data) return fail("Couldn't load your account.", 500);
   const access = portalAccess({

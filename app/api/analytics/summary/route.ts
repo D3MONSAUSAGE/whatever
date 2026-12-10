@@ -1,5 +1,6 @@
 import { db } from "@/lib/server/supabase";
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { json } from "@/lib/server/http";
 import {
   DAY, buildUptime, countSince, coverageStart, expectedFor, isErr, loadDisplays, locationZones, presenceCounts, playbackStatus, uptimeDaily,
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
 export const GET = withLocalizedErrors(async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.content);
+  if (roleDenied) return roleDenied;
   const accountId = admin.accountId;
   const now = Date.now();
 

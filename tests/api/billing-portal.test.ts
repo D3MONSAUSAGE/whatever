@@ -43,6 +43,8 @@ function notOwnerDb() {
       return {
         select() { return this; },
         eq() { return this; },
+        // PAN-48: no account_members rows -> ensure_account resolves the account (role owner), then owner_user_id decides.
+        order: async () => ({ data: [], error: null }),
         maybeSingle: async () => ({ data: account, error: null }),
       };
     },

@@ -1,4 +1,5 @@
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { readJson } from "@/lib/server/http";
 import { signOutDevices } from "@/lib/server/devices";
 import { withLocalizedErrors } from "@/lib/server/locale";
@@ -13,5 +14,7 @@ export const dynamic = "force-dynamic";
 export const POST = withLocalizedErrors(async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.all);
+  if (roleDenied) return roleDenied;
   return signOutDevices(admin, await readJson(req));
 });

@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
 vi.mock("@/lib/supabase-browser", () => ({ supabaseConfigured: () => false, getSupabase: () => { throw new Error("no supabase in tests"); } }));
-vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct-1", email: "owner@example.com" }) }));
+vi.mock("@/lib/server/auth", () => ({ requireAdmin: async () => ({ accountId: "acct-1", email: "owner@example.com", role: "owner" }), requireRole: () => null }));
 vi.mock("@/lib/server/supabase", () => ({
   BUCKET: "media",
   db: () => ({
@@ -20,6 +20,8 @@ vi.mock("@/lib/server/supabase", () => ({
         eq: () => ({
           single: async () => ({ data: { name: "QA Café", created_at: state.createdAt }, error: null, cols }),
           maybeSingle: async () => ({ data: { locale: state.locale }, error: null }),
+          // PAN-48: account_members before 0044 (missing table) -> GET /api/me lists just this business.
+          order: async () => ({ data: null, error: { code: "PGRST205", message: "Could not find the table" } }),
         }),
       }),
     }),
@@ -131,7 +133,10 @@ describe("I18N-1F-07: the device language is adopted only by a new account", () 
   it("GET /api/me adds newAccount without changing the other fields", async () => {
     state.createdAt = new Date(Date.now() - 3_600_000).toISOString();
     let body = await (await getMe(new Request("https://pekkotv.com/api/me", { headers: { authorization: "Bearer x" } }))).json();
-    expect(body).toEqual({ email: "owner@example.com", accountName: "QA Café", locale: "en", localeChosen: false, newAccount: true });
+    const { accountId, role, permissions, accounts, ...rest } = body;
+    expect(rest).toEqual({ email: "owner@example.com", accountName: "QA Café", locale: "en", localeChosen: false, newAccount: true });
+    // PAN-48 additive fields only.
+    expect({ accountId, role, canManageBilling: permissions.canManageBilling, accounts: accounts.length }).toEqual({ accountId: "acct-1", role: "owner", canManageBilling: true, accounts: 1 });
     state.createdAt = "2026-11-01T00:00:00Z";
     state.locale = "es";
     body = await (await getMe(new Request("https://pekkotv.com/api/me", { headers: { authorization: "Bearer x" } }))).json();

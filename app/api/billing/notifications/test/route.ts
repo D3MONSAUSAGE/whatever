@@ -1,4 +1,5 @@
-import { requireAdmin } from "@/lib/server/auth";
+import { requireAdmin, requireRole } from "@/lib/server/auth";
+import { ROLE_GROUPS } from "@/lib/team-roles";
 import { deliverSelfTest, evaluateSelfTestGate, selfTestAllowed, selfTestAttemptSucceeded, selfTestClaimKey, selfTestNotices, selfTestStatus, SELF_TEST_KINDS } from "@/lib/server/billing-notices";
 import { loadEntitlement } from "@/lib/server/entitlements";
 import { enforceLimit, fail, json, readJson, releaseLimit } from "@/lib/server/http";
@@ -9,6 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const WINDOW_SECONDS = 600;
+const notOwner = () => json({ error: "Only the account owner can manage billing.", code: "not_owner" }, 403);
 
 /** Reads the stored transition start. Does not write it. */
 async function readTransitionStart(accountId: string): Promise<string | null> {
@@ -21,6 +23,8 @@ async function readTransitionStart(accountId: string): Promise<string | null> {
 export async function GET(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.owner, notOwner);
+  if (roleDenied) return roleDenied;
   return json(selfTestStatus(admin.accountId, process.env.BILLING_EMAIL_SELFTEST_ORGS));
 }
 
@@ -32,6 +36,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const admin = await requireAdmin(req);
   if (admin instanceof Response) return admin;
+  const roleDenied = requireRole(admin, ROLE_GROUPS.owner, notOwner);
+  if (roleDenied) return roleDenied;
   const allowlist = process.env.BILLING_EMAIL_SELFTEST_ORGS;
   if (!selfTestAllowed(admin.accountId, allowlist)) return json({ error: "Not found." }, 404);
   const body = await readJson(req);
