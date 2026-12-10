@@ -2,7 +2,7 @@
  * Classic full-screen menu board (Classic night / Fresh day / Bold blue) as SVG. Pure: shared by the browser preview
  * in the menu designer and the server PNG (lib/server/menu-render.ts), so both draw the same board.
  */
-import type { MenuContent, MenuSection, MenuTemplate } from "@/lib/menu-templates";
+import { LEGACY_DESCRIPTION_LIMIT, type MenuContent, type MenuSection, type MenuTemplate } from "@/lib/menu-templates";
 import { shownSections } from "@/lib/menu-fields";
 import { boardFont } from "@/lib/board-fonts";
 import { safeDesignHref } from "@/lib/menu-design-svg";
@@ -107,6 +107,27 @@ export function fit(s: string, size: number, max: number, weight = 400) {
   const chars = [...s];
   while (chars.length > 1 && approxWidth(chars.join("") + "…", size, weight) > max) chars.pop();
   return chars.join("").trimEnd() + "…";
+}
+
+/**
+ * PAN-47: item descriptions up to 160 characters. A description that fits on one line is drawn as before, and so is
+ * any description within the old 80-character limit (still shortened with "…" on one line), so published boards are
+ * unchanged. Only a longer description that does not fit on one line wraps at word boundaries onto a second line,
+ * which is shortened with "…" if it still does not fit.
+ */
+export function classicDescriptionLines(description: string, size: number, max: number, weight = 400): string[] {
+  if (approxWidth(description, size, weight) <= max || description.length <= LEGACY_DESCRIPTION_LIMIT) return [fit(description, size, max, weight)];
+  const words = description.split(/\s+/).filter(Boolean);
+  let first = "";
+  let index = 0;
+  for (; index < words.length; index++) {
+    const next = first ? `${first} ${words[index]}` : words[index];
+    if (first && approxWidth(next, size, weight) > max) break;
+    first = next;
+  }
+  const rest = words.slice(index).join(" ");
+  if (!rest) return [fit(first, size, max, weight)];
+  return [fit(first, size, max, weight), fit(rest, size, max, weight)];
 }
 
 function units(section: MenuSection) {
@@ -260,7 +281,12 @@ export function menuSvg(template: MenuTemplate, content: MenuContent, art: MenuA
         out.push(`<text x="${x}" y="${y.toFixed(1)}" font-size="${nameSize}"${bf} font-weight="700" fill="${t.text}">${esc(fit(item.name, nameSize, (colW2 - priceW - 32) / bs, 700))}</text>`);
         if (item.description) {
           y += u * 0.55;
-          out.push(`<text x="${x}" y="${y.toFixed(1)}" font-size="${descSize}"${bf} fill="${t.muted}">${esc(fit(item.description, descSize, (colW2 - priceW - 32) / bs))}</text>`);
+          const descLines = classicDescriptionLines(item.description, descSize, (colW2 - priceW - 32) / bs);
+          out.push(`<text x="${x}" y="${y.toFixed(1)}" font-size="${descSize}"${bf} fill="${t.muted}">${esc(descLines[0])}</text>`);
+          if (descLines.length > 1) {
+            // The second line sits in the gap before the next row; y is not advanced, so every other row stays put.
+            out.push(`<text x="${x}" y="${(y + descSize * 1.2).toFixed(1)}" font-size="${descSize}"${bf} fill="${t.muted}">${esc(descLines[1])}</text>`);
+          }
         }
         y += u * 0.22;
       }

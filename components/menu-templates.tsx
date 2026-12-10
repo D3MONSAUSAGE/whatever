@@ -27,6 +27,7 @@ import { ZoneVideo } from "@/components/zone-video";
 import { BOARD_FONTS, isBoardFont } from "@/lib/board-fonts";
 import { ColorField } from "@/components/color-field";
 import { menuSvg } from "@/lib/menu-classic-svg";
+import { blockDescriptionEnter } from "@/lib/menu-fields";
 import { orientationOf, type BoardOrientation } from "@/lib/board-orientation";
 import { docCanvas, usesTickerCanvas } from "@/lib/board-canvas";
 import { parseMenuContent, sampleMenu } from "@/lib/menu-templates";
@@ -159,6 +160,7 @@ const STYLES = `${FONT_CSS}
 .tpl-item .tpl-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tpl-item .tpl-photo:has(img) { border-style: solid; border-color: var(--color-line); }
 .tpl-item .desc { grid-column: 2 / 4; }
+textarea.field.desc { resize: none; line-height: 1.35; min-height: 64px; padding-top: 10px; padding-bottom: 10px; }
 .tpl-item .acts { grid-row: 1 / 3; grid-column: 4; display: flex; flex-direction: column; gap: 3px; }
 @media (max-width: 420px) { .tpl-item { grid-template-columns: 52px minmax(0, 1fr) 76px auto; } .tpl-item .tpl-photo { width: 52px; height: 52px; } }
 .tpl-ib { width: 32px; height: 30px; border: 1px solid var(--color-line); background: #fff; border-radius: 7px; display: grid; place-items: center; font-size: 13px; padding: 0; }
@@ -1127,7 +1129,8 @@ export function TemplateEditor({
                         <button type="button" className="tpl-ib" aria-label={t("tpl.moveItemDown", { n: ii + 1 })} disabled={ii === section.items.length - 1 && si === doc.sections.length - 1} onClick={() => moveItemAt(si, ii, 1)}>↓</button>
                         <button type="button" className="tpl-ib text-danger" aria-label={t("tpl.removeItem", { n: ii + 1 })} onClick={() => setSections((s) => { s[si].items.splice(ii, 1); return s; })}>✕</button>
                       </div>
-                      <input className="field desc" aria-label={t("tpl.itemDesc", { n: ii + 1 })} placeholder={t("tpl.desc")} maxLength={MENU_LIMITS.description} value={item.description}
+                      <textarea className="field desc" rows={2} aria-label={t("tpl.itemDesc", { n: ii + 1 })} placeholder={t("tpl.desc")} maxLength={MENU_LIMITS.description} value={item.description}
+                        onKeyDown={blockDescriptionEnter}
                         onChange={(e) => setSections((s) => { s[si].items[ii].description = e.target.value; return s; })} />
                     </div>
                   ))}

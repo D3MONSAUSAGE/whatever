@@ -32,6 +32,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const DEFAULT_BRAND = { primaryColor: "#0066ff", accentColor: "#ffd34d" } as const;
 
+/** Longest item description accepted before this limit was raised to 160 (PAN-47). Renderers keep descriptions up to
+ * this length exactly as they were drawn, so published boards do not change; only longer ones may wrap. */
+export const LEGACY_DESCRIPTION_LIMIT = 80;
+
 export function normalizeHex(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const v = value.trim().toLowerCase();
@@ -43,7 +47,7 @@ export function normalizeHex(value: unknown): string | null {
 export const MENU_LIMITS = {
   name: 80, title: 40, subtitle: 80, footer: 80,
   sections: 4, sectionName: 30, itemsPerSection: 12, items: 24,
-  itemName: 40, price: 12, description: 80,
+  itemName: 40, price: 12, description: 160,
 } as const;
 
 export function isMenuTemplate(value: unknown): value is MenuTemplate {
