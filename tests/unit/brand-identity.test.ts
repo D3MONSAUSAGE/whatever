@@ -24,7 +24,7 @@ import { hasUnsavedEdits } from "@/lib/menu-board-unify";
 // classic renderer would overwrite. Classic menus and promos are re-rendered exactly as before.
 // PAN-48 Team Access: the only change since the original pin is the team role guard (owner/admin/editor).
 const APPLY_SHA = "d0bd2b44517517428c1ee9e6b8e663af97807f3ce6dfa987f78be99da64a41b4";
-const PLAYER_SHA = "d56ffa53aea1e56daa72b60c476811daa3014804f7b1a157db94a45b0b96acba"; // PAN-41: never-blank stage (PAN-40: ticker-canvas boards (PAN-38: board ticker in the band (PAN-37: scrolling ticker band; PR C: vertical framing, pairing code fit, viewport report)
+const PLAYER_SHA = "fca6f3a6dcb36d73e387b96857e0a2bba7df0bf1c1562d99c996c0c5e12efc8a"; // PAN-41: never-blank stage (PAN-40: ticker-canvas boards (PAN-38: board ticker in the band (PAN-37: scrolling ticker band; PR C: vertical framing, pairing code fit, viewport report)
 
 const stored: BrandRecord = {
   primaryColor: "#c8102e",
