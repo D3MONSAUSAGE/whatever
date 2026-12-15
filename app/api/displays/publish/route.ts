@@ -73,8 +73,9 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   // Bug sweep #4: judge schedules in each screen's own location time zone, as GET /api/displays does
   // (this used to pass null, which fell back to UTC, so the "schedule overrides this" warning was wrong).
   const locations = commit ? [] : await loadLocations(admin.accountId);
-  if (locations === "error") return fail("Couldn't preview that publish.", 500);
-  const locationById = new Map(locations.map((location) => [location.id, location]));
+  // If the location lookup fails, fall back to no time zone (UTC), as the preview did before, so the
+  // Publish sheet still works instead of failing with a 500 (Gother's review suggestion).
+  const locationById = new Map(locations === "error" ? [] : locations.map((location) => [location.id, location] as const));
   const schedules = commit ? new Map<string, { currentSchedule?: { name: string; target: "display" | "group" } | null }>() : await loadDisplaySchedules(
     admin.accountId,
     rows.map((row) => ({ id: String(row.id), timeZone: row.location_id ? locationById.get(String(row.location_id))?.timezone ?? null : null })),

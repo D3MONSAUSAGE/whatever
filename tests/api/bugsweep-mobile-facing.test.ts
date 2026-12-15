@@ -1,5 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTestDb } from "@/lib/server/supabase";
+
+// Lets one test make the locations lookup fail; otherwise the real loader runs.
+const locationsFail = { on: false };
+vi.mock("@/lib/server/locations", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/server/locations")>();
+  return {
+    ...actual,
+    loadLocations: async (accountId: string) => (locationsFail.on ? ("error" as const) : actual.loadLocations(accountId)),
+  };
+});
 import { setScheduleClock } from "@/lib/server/schedule";
 import { GET as me } from "@/app/api/me/route";
 import { POST as createPair } from "@/app/api/player/pair/route";
@@ -33,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   setScheduleClock(null);
   vi.useRealTimers();
+  locationsFail.on = false;
 });
 afterAll(() => setTestDb(null));
 
@@ -151,6 +162,42 @@ describe("publish preview: overriddenBySchedule", () => {
     const res = await preview(target, [displayId]);
     expect(res.status).toBe(200);
     expect(res.body.overriddenBySchedule).toEqual([{ id: displayId, name: "Front counter", scheduleName: "Group lunch" }]);
+  });
+
+  it("#4 fallback: if the locations lookup fails, the preview still works and judges schedules in UTC", async () => {
+    await call(me, "http://localhost/api/me", auth("token-a"));
+    const { displayId } = await pairScreen("Front counter");
+    const special = await upload("special.png");
+    const playlistId = await publishedPlaylist("Lunch specials", special.body.id as string);
+    const other = await upload("other.png");
+    const target = await publishedPlaylist("Everyday", other.body.id as string);
+    const locationId = store.displays[0].location_id as string;
+    await call(updateLocation, `http://localhost/api/locations/${locationId}`, auth("token-a", {
+      method: "PATCH",
+      body: JSON.stringify({ timezone: "America/Los_Angeles" }),
+    }), locationId);
+    const made = await call(createSchedule, "http://localhost/api/schedules", auth("token-a", {
+      method: "POST",
+      body: JSON.stringify({ name: "Weekday lunch", playlistId, displayId, weekdays: [3], startTime: "11:00", endTime: "14:00" }),
+    }));
+    expect(made.status).toBe(201);
+
+    locationsFail.on = true;
+    // 12:30 UTC is inside the 11:00-14:00 window in UTC (05:30 in Los Angeles): the UTC fallback warns.
+    setScheduleClock(() => new Date("2026-10-28T12:30:00.000Z"));
+    const utcLunch = await preview(target, [displayId]);
+    expect(utcLunch.status).toBe(200);
+    expect(utcLunch.body.overriddenBySchedule).toEqual([{ id: displayId, name: "Front counter", scheduleName: "Weekday lunch" }]);
+    // 18:30 UTC (11:30 in Los Angeles) is outside the window in UTC: no warning.
+    setScheduleClock(() => new Date("2026-10-28T18:30:00.000Z"));
+    const utcEvening = await preview(target, [displayId]);
+    expect(utcEvening.status).toBe(200);
+    expect(utcEvening.body.overriddenBySchedule).toEqual([]);
+    // Lookup working again: the location's own zone is used.
+    locationsFail.on = false;
+    const local = await preview(target, [displayId]);
+    expect(local.status).toBe(200);
+    expect(local.body.overriddenBySchedule).toEqual([{ id: displayId, name: "Front counter", scheduleName: "Weekday lunch" }]);
   });
 
   it("#5 unit: group winners are included, screens without a schedule are not", () => {
