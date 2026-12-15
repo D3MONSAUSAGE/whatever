@@ -48,7 +48,11 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   const body = await readJson(req);
   const name = normalizePlaylistName(body.name);
   if (!name) return fail("Give this location a name.", 400);
-  const timezone = body.timezone == null || body.timezone === "" ? "UTC" : String(body.timezone);
+  // No timezone sent (older clients, the phone app): use the browser's IANA zone when the web client sends it
+  // as `browserTimeZone`; otherwise UTC, as before. An explicit `timezone` always wins.
+  const timezone = body.timezone == null || body.timezone === ""
+    ? browserZoneOrUtc(body.browserTimeZone)
+    : String(body.timezone);
   if (!isValidTimeZone(timezone)) return fail("That timezone isn't an IANA name like America/Los_Angeles.", 400);
   const limited = await enforceLimit(`create-location:${admin.userId}`, CREATE_WINDOW_SECONDS, CREATE_LOCATION_MAX_PER_USER, CREATE_LOCATION_RATE_MESSAGE);
   if (limited) return limited;
@@ -68,3 +72,10 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   }
   return json({ id: inserted.data.id }, 201);
 });
+
+/** The client's IANA zone when it is a valid string, else "UTC". Never rejects: a bad hint falls back. */
+function browserZoneOrUtc(value: unknown): string {
+  if (typeof value !== "string") return "UTC";
+  const zone = value.trim();
+  return zone && isValidTimeZone(zone) ? zone : "UTC";
+}

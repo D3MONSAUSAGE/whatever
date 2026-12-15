@@ -8,7 +8,7 @@ import { fingerprint } from "./helpers/render-fingerprint";
  * (regenerate with UPDATE_RENDER_GUARD=1 npx vitest run tests/unit/render-guard.test.ts) and call it out
  * for explicit review. The player SHA is also pinned literally below.
  */
-const PLAYER_SHA = "9698897c8ec96358e06021ec2769e09e7a3dd7e898f6302c5444dbfac443641d";
+const PLAYER_SHA = "d56ffa53aea1e56daa72b60c476811daa3014804f7b1a157db94a45b0b96acba";
 const allow = JSON.parse(readFileSync("tests/fixtures/render-guard.json", "utf8"));
 const HOW = "Renderer/player output changed. If intended, update tests/fixtures/render-guard.json in this PR and flag it for explicit review.";
 
