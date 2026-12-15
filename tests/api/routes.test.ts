@@ -188,8 +188,11 @@ describe("API", () => {
     expect(String(shown.body?.url)).toContain("signed.test");
     const unchanged = await call(playerState, "http://localhost/api/player/state?v=1", { headers: { "X-Display-Token": token } });
     expect(unchanged.body).toEqual({ version: 1, unchanged: true, pollMs: 30000, commands: [], layoutStudio: false, catchupMs: 2500, catchupForMs: 120000, playerBuild: PLAYER_BUILD });
-    const refreshIgnored = await call(playerState, "http://localhost/api/player/state?v=1&refresh=1", { headers: { "X-Display-Token": token } });
-    expect(refreshIgnored.body).toEqual({ version: 1, unchanged: true, pollMs: 30000, commands: [], layoutStudio: false, catchupMs: 2500, catchupForMs: 120000, playerBuild: PLAYER_BUILD });
+    // Bug sweep #2: refresh=1 now returns a fresh signed link for a single assigned image too (same as playlists).
+    const refreshed = await call(playerState, "http://localhost/api/player/state?v=1&refresh=1", { headers: { "X-Display-Token": token } });
+    expect(refreshed.body.unchanged).toBeUndefined();
+    expect(refreshed.body.version).toBe(1);
+    expect(String(refreshed.body.url)).toContain("signed.test");
     expect(shown.body.playlist).toBeUndefined();
 
     const replaced = await call(updateDisplay, `http://localhost/api/displays/${displayId}`, auth("token-a", {

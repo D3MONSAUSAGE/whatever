@@ -1,4 +1,5 @@
 import { db } from "./supabase";
+import { isValidTimeZone, localParts } from "./schedule";
 import { isMissingSchema } from "./schema";
 import { normalizePlaylistName } from "./validate";
 import { artFor, checkArtMedia } from "./brand";
@@ -135,7 +136,9 @@ export async function promoView(rows: PromoRow[], accountId: string) {
   const media = ids.length ? (await db().from("media").select("id, storage_path").in("id", ids)).data ?? [] : [];
   const urls = await signedUrls(media.map((m) => String(m.storage_path)));
   const byId = new Map(media.map((m) => [String(m.id), urls.get(String(m.storage_path)) ?? null]));
-  const today = new Date().toISOString().slice(0, 10);
+  // Bug sweep #7: "today" in the account's location time zone, not the UTC date (which rolls over in the
+  // evening in the Americas and marked promos expired while they still played).
+  const today = localParts(new Date(), await accountTimeZone(accountId)).date;
   const screens = await promoScreens(rows, accountId);
   return rows.map((r) => {
     const s = stored(r);
@@ -203,4 +206,15 @@ export async function syncPromoDates(accountId: string, row: PromoRow, startsOn:
   const up = await db().from("schedules").update({ starts_on: startsOn, ends_on: endsOn, updated_at: new Date().toISOString() })
     .eq("playlist_id", row.combo_playlist_id).eq("account_id", accountId);
   return !up.error;
+}
+
+/** The account's first location time zone (same choice as offline-alert emails); UTC when missing or invalid. */
+async function accountTimeZone(accountId: string): Promise<string> {
+  try {
+    const loc = await db().from("locations").select("timezone").eq("account_id", accountId).order("created_at", { ascending: true }).limit(1);
+    const tz = ((loc.data ?? [])[0] as { timezone?: string } | undefined)?.timezone;
+    return tz && isValidTimeZone(tz) ? tz : "UTC";
+  } catch {
+    return "UTC";
+  }
 }
