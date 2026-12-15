@@ -188,7 +188,9 @@ export async function GET(req: Request) {
   }
 
   if (row.storage_path) {
-    if (versionMatches) return json({ version, unchanged: true, ...extra });
+    // Bug sweep #2: `refresh=1` asks for fresh signed links even when the version is unchanged, the same as
+    // for playlists. Without it, a single assigned image kept its old (1-hour) link. Older players never send it.
+    if (versionMatches && !refresh) return json({ version, unchanged: true, ...extra });
     const { data: signed, error: signErr } = await db()
       .storage.from(BUCKET)
       .createSignedUrl(row.storage_path, URL_TTL_SECONDS);

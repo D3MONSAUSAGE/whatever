@@ -33,7 +33,9 @@ export function publishImpact(playlistId: string, selected: PublishScreen[], oth
     .filter((screen) => !selectedIds.has(screen.id) && screen.playlistId !== playlistId)
     .map((screen) => ({ id: screen.id, name: screen.name }));
   const overriddenBySchedule = selected
-    .filter((screen) => screen.scheduleTarget === "display" && screen.scheduleName)
+    // Bug sweep #5: a screen-group schedule winner overrides the published playlist too, unless a screen-level
+    // schedule overrides it (currentSchedule is already the winner, and screen-level rules beat group rules).
+    .filter((screen) => (screen.scheduleTarget === "display" || screen.scheduleTarget === "group") && screen.scheduleName)
     .map((screen) => ({ id: screen.id, name: screen.name, scheduleName: screen.scheduleName as string }));
   const offline = selected.filter((screen) => !screen.online).map((screen) => ({ id: screen.id, name: screen.name }));
   return { affected, kept, willBeCleared, overriddenBySchedule, offline };

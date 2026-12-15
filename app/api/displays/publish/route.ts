@@ -4,6 +4,7 @@ import { ROLE_GROUPS } from "@/lib/team-roles";
 import { rejectSubscriptionWrite } from "@/lib/server/subscription-write";
 import { isUuid } from "@/lib/server/crypto";
 import { loadDisplaySchedules } from "@/lib/server/display-schedules";
+import { loadLocations } from "@/lib/server/locations";
 import { enforceLimit, fail, json, readJson } from "@/lib/server/http";
 import { isMissingSchema, PLAYLISTS_UNAVAILABLE } from "@/lib/server/schema";
 import { publishImpact } from "@/lib/server/screen-publish";
@@ -69,9 +70,14 @@ export const POST = withLocalizedErrors(async function POST(req: Request) {
   if (!selectedIds.length || selectedIds.length > 50) return fail("Choose at least one screen.", 400);
 
   // Commit assigns in one playlist publish. It does not walk each screen's schedule again.
+  // Bug sweep #4: judge schedules in each screen's own location time zone, as GET /api/displays does
+  // (this used to pass null, which fell back to UTC, so the "schedule overrides this" warning was wrong).
+  const locations = commit ? [] : await loadLocations(admin.accountId);
+  if (locations === "error") return fail("Couldn't preview that publish.", 500);
+  const locationById = new Map(locations.map((location) => [location.id, location]));
   const schedules = commit ? new Map<string, { currentSchedule?: { name: string; target: "display" | "group" } | null }>() : await loadDisplaySchedules(
     admin.accountId,
-    rows.map((row) => ({ id: String(row.id), timeZone: null })),
+    rows.map((row) => ({ id: String(row.id), timeZone: row.location_id ? locationById.get(String(row.location_id))?.timezone ?? null : null })),
   );
   if (schedules === null) return fail("Couldn't preview that publish.", 500);
   const now = Date.now();
