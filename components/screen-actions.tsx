@@ -429,7 +429,7 @@ function ScheduleForm({ display, playlists, onDone }: { display: DisplayItem; pl
     if (clockChanged && display.location) {
       await api(`/api/locations/${display.location.id}`, { method: "PATCH", body: JSON.stringify({ timezone: zone }) });
     } else if (!display.location) {
-      const created = await api<{ id: string }>("/api/locations", { method: "POST", body: JSON.stringify({ name: display.name, timezone: zone }) });
+      const created = await api<{ id: string }>("/api/locations", { method: "POST", body: JSON.stringify({ name: display.name, timezone: zone, browserTimeZone: browserTimeZone() }) });
       await api(`/api/displays/${display.id}`, { method: "PATCH", body: JSON.stringify({ locationId: created.id }) });
     }
     const body = { name, playlistId, displayId: display.id, weekdays, startTime: start, endTime: end, priority: 0, enabled: true };

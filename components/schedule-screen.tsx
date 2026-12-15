@@ -3,7 +3,7 @@ import { useLocale, useT } from "@/lib/i18n/client";
 import type { T } from "@/lib/i18n";
 import { DayPartSetup } from "@/components/day-parts";
 import { findOverlaps, isOvernight, isPastRange, overnightMessage, pastRangeMessage, type RuleLike } from "@/lib/schedule-checks";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   api,
   useApi,
@@ -19,7 +19,7 @@ import { useConfirm } from "@/components/confirm";
 import { IconCalendar } from "@/components/icons";
 import { CanEdit } from "@/components/workspace";
 import { EmptyState, LoadState, PageHeader , LimitNote, atLimit, useRequiredMessage } from "@/components/ui";
-import { formatClock12 } from "@/lib/clock";
+import { browserTimeZone, formatClock12 } from "@/lib/clock";
 import { ScheduleViews } from "@/components/schedule-views";
 import { orderedZones } from "@/lib/time-zones";
 import { usePeekWeb } from "@/lib/peek-flag";
@@ -133,7 +133,7 @@ export function ScheduleScreen({ fixture }: { fixture?: ScheduleFixture }) {
         locations={locations.data}
         error={locations.error}
         onCreate={(name, timezone) => run(async () => {
-          await api("/api/locations", { method: "POST", body: JSON.stringify({ name, timezone }) });
+          await api("/api/locations", { method: "POST", body: JSON.stringify({ name, timezone, browserTimeZone: browserTimeZone() }) });
           await locations.reload();
           toast.show(t("ss.locAdded"));
         })}
@@ -277,7 +277,9 @@ function Locations({
   const t = useT();
   const requiredMsg = useRequiredMessage();
   const [name, setName] = useState("");
-  const [timezone, setTimezone] = useState("America/Los_Angeles");
+  // Start from this browser's own zone (UTC if it can't be read) instead of a fixed America/Los_Angeles.
+  const [timezone, setTimezone] = useState("UTC");
+  useEffect(() => { setTimezone(browserTimeZone()); }, []);
   return (
     <div className="mb-10">
       <SectionHead title={t("ss.locations")} count={locations?.length} />

@@ -124,7 +124,7 @@
   var TOKEN_KEY = 'pantalla_display_token';
   var STATE_MS = 10000, PAIR_MS = 3000, RETRY_MS = 5000, LOAD_TIMEOUT_MS = 60000;
   // Must match lib/player-build.ts. A running TV that sees a newer build from the server reloads itself once.
-  var PLAYER_BUILD = '2026-12-03.3';
+  var PLAYER_BUILD = '2026-12-14.1';
   // A slide image that has not answered in this time is skipped (a stalled connection may never error).
   var SLIDE_LOAD_MS = 30000;
   // A video that says it is playing but whose clock never moves is treated as stalled after this.
@@ -998,10 +998,14 @@
     if (badSkips[key] <= 0) delete badSkips[key];
     return true;
   }
+  // Videos get up to 15 s to start (or to recover from a stall): 4 s was too short for slow TVs, large
+  // files and MP4s whose index sits at the end. Unknown or very short durations keep the old 4 s cap,
+  // and a clip shorter than 15 s is only given its own length, so a broken short clip is skipped promptly.
   function failCap(item) {
     var ms = item && item.durationMs;
     if (typeof ms !== 'number' || ms < 1500) return 4000;
-    if (ms > 4000) return 4000;
+    if (ms < 4000) return ms;
+    if (ms > 15000) return 15000;
     return ms;
   }
   function preloadVideo(index) {
