@@ -243,7 +243,7 @@ const STYLE_IDS: (DesignStyle | "all")[] = ["all", "dark", "light", "bold"];
 
 /* ------------------------------------------------------------------ gallery ------------------------------------------------------------------ */
 
-export function TemplateGallery({ onPick, onCancel, onAdvanced }: { onPick: (doc: LayoutDocument, name: string) => void; onCancel: () => void; onAdvanced: () => void }) {
+export function TemplateGallery({ onPick, onCancel, onAdvanced, onScratch }: { onPick: (doc: LayoutDocument, name: string) => void; onCancel: () => void; onAdvanced: () => void; onScratch?: () => void }) {
   const { locale, t } = useLocale();
   const [business, setBusiness] = useState<DesignBusiness | "all">("all");
   const [style, setStyle] = useState<DesignStyle | "all">("all");
@@ -294,7 +294,7 @@ export function TemplateGallery({ onPick, onCancel, onAdvanced }: { onPick: (doc
           </li>
         ))}
         {shown.length === 0 ? <li className="text-sm text-muted">{t("tpl.noMatch")}</li> : null}
-        <ScratchCard onPick={() => onPick(scratchDocument(), "")} />
+        <ScratchCard onPick={() => (onScratch ? onScratch() : onPick(scratchDocument(), ""))} />
       </ul>
     </section>
   );
@@ -1688,9 +1688,10 @@ function ScratchCard({ onPick }: { onPick: () => void }) {
   );
 }
 
-export function DesignGallery({ onPick, onCancel, brand, includeClassic = true, title, lede, cancelLabel }: {
+export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClassic = true, title, lede, cancelLabel }: {
   onPick: (pick: { document: LayoutDocument; name: string; classic: ClassicSettings | null }) => void;
   onCancel: () => void;
+  onScratch?: () => void;
   brand: Brand | null;
   /** The classic full-screen menu previews through the server, so the guest gallery leaves it out. */
   includeClassic?: boolean;
@@ -1773,7 +1774,7 @@ export function DesignGallery({ onPick, onCancel, brand, includeClassic = true, 
           </li>
         ))}
         {shown.length === 0 ? <li className="text-sm text-muted">{t("tpl.noMatch")}</li> : null}
-        <ScratchCard onPick={() => onPick({ document: scratchDocument(), name: "", classic: null })} />
+        <ScratchCard onPick={() => (onScratch ? onScratch() : onPick({ document: scratchDocument(), name: "", classic: null }))} />
       </ul>
     </section>
   );
