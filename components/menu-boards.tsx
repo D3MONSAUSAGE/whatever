@@ -17,8 +17,9 @@ import { LayoutStudio } from "@/components/layout-studio";
 import { ClassicEditor, type ClassicDraft } from "@/components/classic-editor";
 import { LayoutGallery } from "@/components/layout-gallery";
 import { DesignGallery, TemplateEditor, TemplateGallery, useMenuTemplatesFlag, useUnifiedEditorFlag } from "@/components/menu-templates";
+import { FullVideoStudio, ScratchChoice } from "@/components/full-video-studio";
 import { fromClassic, newLayoutDocument, type ClassicSettings } from "@/lib/menu-designer";
-import { designById, designDocument } from "@/lib/menu-designs";
+import { designById, designDocument, scratchDocument } from "@/lib/menu-designs";
 import type { AccountStudio } from "@/lib/layout-account";
 import { parseLayout, type LayoutDocument, type LayoutTemplate } from "@/lib/layout-studio";
 import {
@@ -60,7 +61,10 @@ type View =
   | { mode: "template-gallery"; screenId: string | null }
   | { mode: "template"; menuId: string | null; name: string; document: LayoutDocument; classic?: ClassicSettings | null }
   // Unified menu designer (UNIFIED_MENU_EDITOR): one gallery for templates and original layouts.
-  | { mode: "design-gallery"; screenId: string | null };
+  | { mode: "design-gallery"; screenId: string | null }
+  // Start from scratch: choose between a blank board or a full-screen video (nothing else on screen).
+  | { mode: "scratch-choice"; screenId: string | null }
+  | { mode: "full-video"; screenId: string | null };
 
 export type MenuFixture = {
   menus: MenuBoard[];
@@ -167,7 +171,7 @@ export function MenuBoards({
   const unifiedOn = Boolean(fixture?.unified) || unifiedFlag === true;
   const flagsLoading = !fixture && unifiedFlag === null;
   const peek = usePeekWeb();
-  const draftOpen = view.mode === "classic" || view.mode === "layout" || view.mode === "pick-layout" || view.mode === "template-gallery" || view.mode === "template" || view.mode === "design-gallery";
+  const draftOpen = view.mode === "classic" || view.mode === "layout" || view.mode === "pick-layout" || view.mode === "template-gallery" || view.mode === "template" || view.mode === "design-gallery" || view.mode === "scratch-choice" || view.mode === "full-video";
 
   /**
    * With the unified designer on, every editor view becomes the same menu designer: the old layout picker and the
@@ -288,6 +292,7 @@ export function MenuBoards({
         <DesignGallery
           brand={kit}
           onCancel={() => setView({ mode: "list" })}
+          onScratch={() => setView({ mode: "scratch-choice", screenId: view.screenId })}
           onPick={({ document, name, classic }) => {
             // The owner's business name from the Brand Kit replaces the sample name on templates; layouts and the
             // classic menu are seeded from the Brand Kit already.
@@ -300,12 +305,37 @@ export function MenuBoards({
       {view.mode === "template-gallery" && !unifiedOn && !flagsLoading ? (
         <TemplateGallery
           onCancel={() => setView({ mode: "list" })}
+          onScratch={() => setView({ mode: "scratch-choice", screenId: view.screenId })}
           onAdvanced={() => { setSelectedLayout(null); setView({ mode: "pick-layout", screenId: view.screenId }); }}
           onPick={(document, name) => {
             // The owner's business name from the Brand Kit replaces the sample name; nothing else is changed.
             const title = kit?.displayName ? kit.displayName.slice(0, 40) : document.title;
             setView({ mode: "template", menuId: null, name: kit?.displayName || name, document: { ...document, title } });
           }}
+        />
+      ) : null}
+
+      {view.mode === "scratch-choice" ? (
+        <ScratchChoice
+          onBack={() => setView({ mode: unifiedOn ? "design-gallery" : "template-gallery", screenId: view.screenId })}
+          onBlank={() => {
+            const doc = scratchDocument();
+            const title = kit?.displayName ? kit.displayName.slice(0, 40) : doc.title;
+            setView({ mode: "template", menuId: null, name: kit?.displayName || "", document: { ...doc, title }, classic: null });
+          }}
+          onFullVideo={() => setView({ mode: "full-video", screenId: view.screenId })}
+        />
+      ) : null}
+
+      {view.mode === "full-video" ? (
+        <FullVideoStudio
+          displays={displays.data ?? []}
+          initialScreenId={view.screenId}
+          preview={Boolean(fixture)}
+          fixtureVideos={fixture?.images}
+          onBack={() => setView({ mode: "scratch-choice", screenId: view.screenId })}
+          onClose={() => { setView({ mode: "list" }); void menus.reload(); }}
+          onPublished={() => { void liveDisplays.reload(); }}
         />
       ) : null}
 
