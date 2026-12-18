@@ -133,3 +133,16 @@ describe("Start from scratch chooser and FullVideoStudio UI", () => {
     });
   }
 });
+
+describe("full-screen video save request", () => {
+  it("saves the playlist with a method the playlist route supports (PATCH, not PUT)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const studio = readFileSync("components/full-video-studio.tsx", "utf8");
+    const route = readFileSync("app/api/playlists/[id]/route.ts", "utf8");
+    const save = studio.slice(studio.indexOf("await api(`/api/playlists/${id}`"));
+    const method = save.match(/method: "(\w+)"/)?.[1];
+    expect(method).toBe("PATCH");
+    expect(route).toContain(`export const ${method} =`);
+    expect(studio).not.toContain('method: "PUT"');
+  });
+});
