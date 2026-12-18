@@ -340,7 +340,7 @@ export function FullVideoStudio({
       }
 
       await api(`/api/playlists/${id}`, {
-        method: "PUT",
+        method: "PATCH",
         body: JSON.stringify(buildFullVideoPlaylistPayload(cleanName, mediaId)),
       });
 
