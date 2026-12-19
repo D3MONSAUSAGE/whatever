@@ -5,6 +5,7 @@ import { LoadState } from "@/components/ui";
 import { LogoMark } from "@/components/brand";
 import { LanguageSelect } from "@/components/i18n/language-select";
 import { AccountsView } from "@/components/developer/accounts-view";
+import { OnlineTvsBreakdown } from "@/components/developer/online-tvs-breakdown";
 import { BillingCustomersView } from "@/components/developer/billing-customers-view";
 import { TrafficView } from "@/components/developer/traffic-view";
 import { BarRows, ColumnChart, Legend, LineChart, Meter, ORDINAL_BLUE, NEUTRAL, SegmentedBar, SERIES, TableView } from "@/components/developer/charts";
@@ -85,16 +86,23 @@ export function DeveloperAnalytics({ notFound }: { notFound: React.ReactNode }) 
       const res = await developerFetch(`/api/developer/analytics?${params}`, token);
       if (res.status === 404 || res.status === 401) { setLoad({ state: "notFound" }); return; }
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setLoad({ state: "error", message: body.error || t("common.somethingWrong") }); return; }
+      if (!res.ok) { setLoad((prev) => (prev.state === "ready" ? prev : { state: "error", message: body.error || t("common.somethingWrong") })); return; }
       setConfirmed(true);
       setLoad({ state: "ready", data: body as DevAnalytics });
     } catch {
-      setLoad({ state: "error", message: t("ui.checkConnection") });
+      // A failed background refresh keeps the last good numbers on screen.
+      setLoad((prev) => (prev.state === "ready" ? prev : { state: "error", message: t("ui.checkConnection") }));
     }
   }, [applied, includeInternal, t]);
 
   // The aggregate numbers load only while their view is open; Customer Accounts loads its own rows.
   useEffect(() => { if (view === "analytics") void fetchData(); }, [fetchData, view]);
+  // Live online-TV numbers: refresh quietly every 30 s while the analytics view is open and the tab is visible.
+  useEffect(() => {
+    if (view !== "analytics") return;
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") void fetchData(); }, 30_000);
+    return () => window.clearInterval(id);
+  }, [fetchData, view]);
 
   if (load.state === "notFound" || denied) return <>{notFound}</>;
   // Nothing about the console is shown until a developer API confirms a developer.
@@ -395,6 +403,7 @@ export function Dashboard({ data }: { data: DevAnalytics }) {
           <Kpi label={head("dev.ov.trialsExpired")} value={f.num(ov.trials.expired)} hint={t("dev.ov.trialsStarted", { n: ov.trials.startedInRange })} />
           <Kpi label={head("dev.ov.mrr")} value={mrr} tone="accent" />
         </div>
+        <OnlineTvsBreakdown data={ov.screens.onlineByAccount} />
         <Panel title={t("dc.ov.signupsTitle")} sub={t("dc.ov.signupsBody")}>
           {weekly.length ? (
             <>

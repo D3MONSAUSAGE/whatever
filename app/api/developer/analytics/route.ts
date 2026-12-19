@@ -6,6 +6,7 @@ import { internalDomains } from "@/lib/server/dev-analytics/exclusions";
 import { computeDashboard, type Snapshot } from "@/lib/server/dev-analytics/metrics";
 import { parseRange } from "@/lib/server/dev-analytics/range";
 import { loadBilling } from "@/lib/server/dev-analytics/stripe-source";
+import { buildOnlineByAccount, loadBreakdownDetails, populationAccounts } from "@/lib/server/dev-analytics/online-by-account";
 
 import type { OnboardingRow } from "@/lib/server/dev-analytics/metrics";
 
@@ -79,5 +80,20 @@ const forDeveloper = withLocalizedErrors(async function forDeveloper(req: Reques
     domains: internalDomains(),
     onboarding,
   });
+  // Additive: live per-account breakdown of TVs online right now. Runs only after the developer check above;
+  // a failure here never breaks the existing dashboard (the field is simply left out).
+  try {
+    const snapData = snap.data as Snapshot;
+    const domains = internalDomains();
+    const ids = new Set(populationAccounts(snapData.accounts ?? [], includeInternal, domains).map((a) => a.id));
+    const nowMs = now.getTime();
+    const onlineAccountIds = [...new Set((snapData.displays ?? [])
+      .filter((d) => ids.has(d.account_id) && d.status === "active" && nowMs - Date.parse(d.last_seen_at ?? "") <= 90_000)
+      .map((d) => d.account_id))];
+    const details = await loadBreakdownDetails(onlineAccountIds);
+    body.overview.screens.onlineByAccount = buildOnlineByAccount({ snapshot: snapData, details, now, includeInternal, domains });
+  } catch {
+    // Keep the existing response unchanged.
+  }
   return json(body, 200, { "X-Robots-Tag": "noindex, nofollow" });
 });
