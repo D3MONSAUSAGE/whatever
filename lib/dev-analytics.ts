@@ -67,6 +67,42 @@ export type ChannelKey = "meta" | "google_ads" | "google_organic" | "referral" |
 
 export type ReviewCandidate = { accountId: string; rule: "internal_domain" | "comp" | "plus_alias"; createdAt: string; excludedByDefault: boolean };
 
+/** One screen that is online right now (checked in within onlineWindowSeconds). */
+export type OnlineDisplayBreakdown = {
+  id: string;
+  name: string | null;
+  lastSeenAt: string | null;
+  orientation: string | null;
+  locationName: string | null;
+};
+
+/** One account with at least one TV online right now. Developer-only. */
+export type OnlineAccountBreakdown = {
+  accountId: string;
+  accountName: string | null;
+  ownerEmail: string | null;
+  /** Active screens of this account that are online now. */
+  onlineCount: number;
+  /** Active (connected) screens of this account. */
+  totalCount: number;
+  /** Internal/test/comp account (only appears when "include internal" is on). */
+  internal: boolean;
+  onlineDisplays: OnlineDisplayBreakdown[];
+};
+
+export type OnlineTvBreakdown = {
+  generatedAt: string;
+  /** A screen counts as online when it checked in within this many seconds (90). */
+  onlineWindowSeconds: number;
+  /** Sum of onlineCount; equals overview.screens.onlineNow for the same request. */
+  onlineTvs: number;
+  accountsOnline: number;
+  /** False when screen names/owner details could not be read; counts are still correct. */
+  detailsAvailable: boolean;
+  /** Sorted by onlineCount desc, then owner email. */
+  accounts: OnlineAccountBreakdown[];
+};
+
 export type DevAnalytics = {
   generatedAt: string;
   range: { preset: RangePreset; from: string; to: string; fromDay: string; toDay: string; timeZone: string };
@@ -79,7 +115,13 @@ export type DevAnalytics = {
   overview: {
     accounts: { total: number; newInRange: number };
     users: { total: number; newInRange: number; confirmedNewInRange: number; withoutAccount: number };
-    screens: { connected: number; onlineNow: number; pairedInRange: number };
+    screens: {
+      connected: number;
+      onlineNow: number;
+      pairedInRange: number;
+      /** Additive: live per-account online TV breakdown. Absent only on older servers. */
+      onlineByAccount?: OnlineTvBreakdown;
+    };
     trials: { active: number; grace: number; expired: number; startedInRange: number };
     billing: {
       available: boolean;

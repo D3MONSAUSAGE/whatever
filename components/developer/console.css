@@ -165,3 +165,25 @@
 
 .dc .dc-segmented-wrap { flex-wrap: wrap; margin-top: 12px; }
 .dc .dc-segmented-wrap button { white-space: nowrap; }
+
+/* Live per-account online TV breakdown (developer console overview). Uses console tokens so Peek and the
+   classic console both style it; Peek overrides below. */
+.dc .dc-online-tvs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.dc .dc-online-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; background: rgb(127 178 255 / 0.14); color: #7fb2ff; }
+.dc .dc-online-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dc .dc-online-row { border: 1px solid var(--mk-line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.dc .dc-online-row-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
+.dc .dc-online-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.dc .dc-online-name { font-weight: 700; overflow-wrap: anywhere; }
+.dc .dc-online-email { font-size: 13px; opacity: 0.75; overflow-wrap: anywhere; }
+.dc .dc-online-internal { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: 0.7; }
+.dc .dc-online-screens { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.dc .dc-online-screen { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; border-radius: 10px; padding: 4px 9px; font-size: 13px; background: rgb(255 255 255 / 0.05); max-width: 100%; }
+.dc .dc-online-screen-name { font-weight: 600; overflow-wrap: anywhere; }
+.dc .dc-online-meta { opacity: 0.7; }
+.dc .dc-online-meta::before { content: "· "; }
+.dc .dc-online-dot { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; flex: none; }
+@media (max-width: 480px) {
+  .dc .dc-online-row { padding: 10px 12px; }
+  .dc .dc-online-row-head { flex-direction: column; align-items: flex-start; }
+}

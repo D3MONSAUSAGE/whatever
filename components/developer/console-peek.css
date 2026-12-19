@@ -125,3 +125,10 @@ body.peek .dc-peek .dc-status-row.is-bad .dc-status-icon { background: var(--pk-
   body.peek .dc-peek .dc-tabs-inner { padding: 0 16px; }
   body.peek .dc-peek .dc-main { padding: 24px 16px 72px; }
 }
+
+body.peek .dc-peek .dc-online-badge { background: var(--pk-primary-tint); color: var(--pk-on-primary-tint); }
+body.peek .dc-peek .dc-online-row { border: var(--pk-outline) solid var(--pk-line); background: var(--pk-bg); }
+body.peek .dc-peek .dc-online-name { color: var(--pk-text); }
+body.peek .dc-peek .dc-online-email, body.peek .dc-peek .dc-online-meta, body.peek .dc-peek .dc-online-internal { color: var(--pk-muted); }
+body.peek .dc-peek .dc-online-screen { background: var(--pk-surface); border: 1px solid var(--pk-line); color: var(--pk-text); }
+body.peek .dc-peek .dc-online-dot { background: var(--pk-live); }
