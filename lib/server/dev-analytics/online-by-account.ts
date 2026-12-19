@@ -113,15 +113,18 @@ type Res<T> = { data: T[] | null; error: { code?: string; message?: string } | n
  */
 export async function loadBreakdownDetails(accountIds: string[]): Promise<BreakdownDetails> {
   const empty: BreakdownDetails = { displays: null, accounts: new Map(), emails: new Map(), locations: new Map() };
+  // Nothing online: no detail rows are needed, so skip the database entirely.
+  if (!accountIds.length) return { ...empty, displays: [] };
   try {
+    // Scoped to the accounts that have an online TV (Gother review note on PR #240), never the full table.
     const readDisplays = (cols: string) =>
-      fetchAll<DetailDisplay>((from, to) =>
-        db().from("displays").select(cols).order("id").range(from, to) as unknown as PromiseLike<Res<DetailDisplay>>);
+      inChunks<DetailDisplay>(accountIds, (ids) =>
+        fetchAll<DetailDisplay>((from, to) =>
+          db().from("displays").select(cols).in("account_id", ids).order("id").range(from, to) as unknown as PromiseLike<Res<DetailDisplay>>));
     let displays = await readDisplays("id, account_id, name, status, last_seen_at, orientation, location_id");
     if (displays.error) displays = await readDisplays("id, account_id, name, status, last_seen_at");
     if (displays.error) return empty;
     const out: BreakdownDetails = { ...empty, displays: displays.data ?? [], accounts: new Map(), emails: new Map(), locations: new Map() };
-    if (!accountIds.length) return out;
 
     const acc = await inChunks<{ id: string; name: string | null; owner_user_id: string | null }>(accountIds, (ids) =>
       db().from("accounts").select("id, name, owner_user_id").in("id", ids) as unknown as PromiseLike<Res<{ id: string; name: string | null; owner_user_id: string | null }>>);
