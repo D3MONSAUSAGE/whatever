@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_ATTACHMENT_BYTES,
   SUPPORT_FORWARD_FROM,
+  SUPPORT_FORWARD_COPY_TO,
+  SUPPORT_FORWARD_RECIPIENTS,
   SUPPORT_FORWARD_TO,
   SUPPORT_RECEIVE_ADDRESS,
   alreadyForwarded,
@@ -117,7 +119,7 @@ describe("handleReceivedEvent", () => {
     expect(r).toMatchObject({ ok: true, action: "forwarded" });
     expect(d.sent).toHaveLength(1);
     const msg = d.sent[0];
-    expect(msg.to).toBe(SUPPORT_FORWARD_TO);
+    expect(msg.to).toEqual([SUPPORT_FORWARD_TO, SUPPORT_FORWARD_COPY_TO]);
     expect(msg.from).toBe(SUPPORT_FORWARD_FROM);
     expect(msg.reply_to).toBe("customer@example.com");
     expect(msg.subject).toBe("[support@pekkotv.com] Help with a screen");
@@ -209,5 +211,63 @@ describe("helpers", () => {
       data: { email_id: "em_9" },
     });
     expect(parseReceivedEvent("not-json")).toEqual({});
+  });
+});
+
+describe("dual-recipient support@ forwarding", () => {
+  it("keeps the original monitored inbox first and adds the owner's Resend Inbox as a copy", () => {
+    expect(SUPPORT_FORWARD_RECIPIENTS).toEqual([SUPPORT_FORWARD_TO, SUPPORT_FORWARD_COPY_TO]);
+    expect(SUPPORT_FORWARD_COPY_TO).toBe("franciscolopez@pekkotv.com");
+  });
+
+  it("sends exactly one forward addressed to both recipients", async () => {
+    const d = deps();
+    const r = await handleReceivedEvent({ type: "email.received", data: { email_id: "em_1" } }, d);
+    expect(r).toMatchObject({ ok: true, action: "forwarded" });
+    expect(d.sent).toHaveLength(1);
+    expect(d.sent[0].to).toContain(SUPPORT_FORWARD_TO);
+    expect(d.sent[0].to).toContain(SUPPORT_FORWARD_COPY_TO);
+    expect(d.sent[0].to).toHaveLength(2);
+  });
+
+  it("does not re-forward the copy that lands in the owner's Resend Inbox", async () => {
+    // Resend fires email.received again when the forwarded copy arrives at franciscolopez@.
+    const copy = email({
+      id: "em_copy",
+      from: SUPPORT_FORWARD_FROM,
+      to: [SUPPORT_FORWARD_TO, SUPPORT_FORWARD_COPY_TO],
+      reply_to: ["customer@example.com"],
+      subject: "[support@pekkotv.com] Help with a screen",
+      headers: { "X-Pekko-Support-Forward": "1" },
+    });
+    expect(shouldForward(copy)).toMatchObject({ forward: false });
+    const d = deps({ getReceived: async () => copy });
+    const r = await handleReceivedEvent({ type: "email.received", data: { email_id: "em_copy" } }, d);
+    expect(r).toMatchObject({ ok: true, action: "skipped" });
+    expect(d.sent).toHaveLength(0);
+
+    // Even if the loop header were stripped, the recipient and sender guards still stop it.
+    const stripped = { ...copy, headers: {} };
+    expect(shouldForward(stripped)).toMatchObject({ forward: false, reason: "recipient" });
+    const strippedToSupport = { ...stripped, to: [SUPPORT_RECEIVE_ADDRESS] };
+    expect(shouldForward(strippedToSupport)).toMatchObject({ forward: false, reason: "loop" });
+    // A copy delivered with only the owner's address and no header still isn't addressed to support@.
+    expect(shouldForward({ ...stripped, to: [SUPPORT_FORWARD_COPY_TO] })).toMatchObject({ forward: false, reason: "recipient" });
+  });
+
+  it("does not forward mail sent directly to the owner's Resend Inbox", async () => {
+    const direct = deps({ getReceived: async () => email({ to: [SUPPORT_FORWARD_COPY_TO] }) });
+    expect(await handleReceivedEvent({ type: "email.received", data: { email_id: "em_direct" } }, direct)).toMatchObject({
+      ok: true, action: "skipped", reason: "recipient",
+    });
+    expect(direct.sent).toHaveLength(0);
+  });
+
+  it("still forwards a support@ message written by the owner from their new inbox", async () => {
+    const d = deps({ getReceived: async () => email({ from: SUPPORT_FORWARD_COPY_TO }) });
+    expect(await handleReceivedEvent({ type: "email.received", data: { email_id: "em_owner" } }, d)).toMatchObject({
+      ok: true, action: "forwarded",
+    });
+    expect(d.sent).toHaveLength(1);
   });
 });

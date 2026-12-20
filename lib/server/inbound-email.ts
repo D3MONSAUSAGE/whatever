@@ -7,6 +7,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SUPPORT_RECEIVE_ADDRESS = "support@pekkotv.com";
 export const SUPPORT_FORWARD_TO = "vivalopez06-wh5rwz@mail.grokbot.com";
+/** Second copy of support@ mail, delivered to the owner's own Resend Inbox. */
+export const SUPPORT_FORWARD_COPY_TO = "franciscolopez@pekkotv.com";
+/** Every recipient of a forwarded support@ message (one send, all recipients). */
+export const SUPPORT_FORWARD_RECIPIENTS: readonly string[] = [SUPPORT_FORWARD_TO, SUPPORT_FORWARD_COPY_TO];
 export const SUPPORT_FORWARD_FROM = "Pekko Support <support@pekkotv.com>";
 export const FORWARD_HEADER = "X-Pekko-Support-Forward";
 export const WEBHOOK_SECRET_ENV = "RESEND_INBOUND_WEBHOOK_SECRET";
@@ -47,7 +51,7 @@ export type ForwardAttachment = { filename: string; content: string; content_typ
 
 export type ForwardMessage = {
   from: string;
-  to: string;
+  to: string[];
   reply_to: string;
   subject: string;
   text: string;
@@ -259,7 +263,7 @@ export async function handleReceivedEvent(
   const subject = email.subject?.trim() || "(no subject)";
   const msg: ForwardMessage = {
     from: SUPPORT_FORWARD_FROM,
-    to: SUPPORT_FORWARD_TO,
+    to: [...SUPPORT_FORWARD_RECIPIENTS],
     reply_to: replyTo(email),
     subject: `[support@pekkotv.com] ${subject}`,
     text: buildForwardText(email, omitted),
@@ -343,7 +347,7 @@ export function resendInboundDeps(env: Record<string, string | undefined> = proc
       try {
         const payload: Record<string, unknown> = {
           from: msg.from,
-          to: [msg.to],
+          to: msg.to,
           reply_to: msg.reply_to,
           subject: msg.subject,
           text: msg.text,
