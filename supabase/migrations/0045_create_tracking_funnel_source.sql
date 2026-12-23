@@ -160,7 +160,7 @@ begin
   values (
     p_day, p_event, coalesce(p_detail, ''),
     case when p_channel in ('meta', 'google_ads', 'google_organic', 'referral', 'campaign_other', 'direct') then p_channel else 'direct' end,
-    coalesce(p_utm_source, ''), coalesce(p_utm_campaign, '')
+    coalesce(p_utm_source, ''), coalesce(p_utm_campaign, ''), 1
   )
   on conflict (day, event, detail, channel, utm_source, utm_campaign) do update set count = public.funnel_source_daily.count + 1;
   delete from public.funnel_source_daily where day < p_day - 400;
