@@ -3,7 +3,7 @@
  * Nothing is sent when the browser asks not to be tracked (Global Privacy Control / Do Not Track) or when
  * someone is signed in to Pekko (customers and staff are not website visitors).
  */
-import type { FunnelBody, FunnelEvent } from "@/lib/funnel";
+import type { FunnelBody, FunnelEvent, FunnelSourceHint } from "@/lib/funnel";
 
 const SESSION_KEY = /^sb-.+-auth-token$/;
 
@@ -31,6 +31,34 @@ export function beacon(url: string, body: unknown): void {
 
 const once = new Set<string>();
 
+const SOURCE_KEY = "pekko_funnel_src";
+let memorySource: FunnelSourceHint | null = null;
+
+/**
+ * 0045: the traffic source of this tab's visit, as hints for the funnel counter. Captured from the URL and the
+ * referrer the first time a funnel event is sent in the tab (on /create that is the gallery load, before picking
+ * a template drops the query string), then reused for later steps in the same tab. Kept in sessionStorage only
+ * (never a cookie, never sent anywhere else). The server reduces every value to a short token.
+ */
+export function funnelSource(): FunnelSourceHint | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = sessionStorage.getItem(SOURCE_KEY);
+    if (saved) return JSON.parse(saved) as FunnelSourceHint;
+  } catch { /* storage blocked */ }
+  if (memorySource) return memorySource;
+  const q = new URLSearchParams(location.search);
+  const src: FunnelSourceHint = {};
+  if (document.referrer) src.referrer = document.referrer.slice(0, 500);
+  for (const k of ["utm_source", "utm_medium", "utm_campaign"] as const) {
+    const v = q.get(k);
+    if (v) src[k] = v.slice(0, 100);
+  }
+  memorySource = src;
+  try { sessionStorage.setItem(SOURCE_KEY, JSON.stringify(src)); } catch { /* storage blocked */ }
+  return src;
+}
+
 /** Counts one funnel event. `oncePerPage` drops repeats of the same event and detail until the next page load. */
 export function trackFunnel(event: FunnelEvent, detail = "", opts: { oncePerPage?: boolean } = {}): void {
   if (typeof window === "undefined" || browserOptedOut() || browserSignedIn()) return;
@@ -39,6 +67,7 @@ export function trackFunnel(event: FunnelEvent, detail = "", opts: { oncePerPage
     if (once.has(k)) return;
     once.add(k);
   }
-  const body: FunnelBody = detail ? { event, detail } : { event };
+  const src = funnelSource();
+  const body: FunnelBody = { ...(detail ? { event, detail } : { event }), ...(src ? { src } : {}) };
   beacon("/api/traffic/event", body);
 }

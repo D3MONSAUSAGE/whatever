@@ -48,6 +48,7 @@ import { designColors, designSvgWithReport, hasOwnerItemPhoto, itemPhotosShown }
 import { customOverflow, roomierDesignId, safeResetPaths } from "@/lib/board-fit";
 import { anchorFocus, applyCustomReset, customizationSpec, framePlacement, type ItemPhotoSize } from "@/lib/board-custom";
 import { withCustom } from "@/components/menu-customize";
+import { GalleryThumb } from "@/components/guest/gallery-thumb";
 import { CustomizeLook, type HeadingScope } from "@/components/menu-customize";
 import { boardSvgWithReport } from "@/lib/layout-studio";
 import type { Brand } from "@/lib/brand-kit";
@@ -135,6 +136,10 @@ const STYLES = `${FONT_CSS}
 .tpl-filter-controls .seg > button { display: inline-flex; align-items: center; gap: 6px; }
 .tpl-filter-controls .seg > button svg { width: 16px; height: 16px; flex: none; }
 @media (max-width: 639px) { .tpl-filters { grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .tpl-filter-label { min-height: 0; } .tpl-filter-label:not(:first-child) { margin-top: 6px; } }
+/* /create guest gallery: reserve the filter bar's final height on phones, so nothing below it moves while
+   the page fonts load or the rows settle (CLS). Heights match the rendered bar at each phone width. */
+@media (max-width: 639px) { .tpl-filters-guest { min-height: 232px; } }
+@media (max-width: 359px) { .tpl-filters-guest { min-height: 300px; } }
 .tpl-card { display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 10px; border: 1px solid var(--color-line); border-radius: 14px; background: #fff; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .tpl-card:hover { border-color: var(--color-primary); box-shadow: 0 10px 26px rgb(11 18 32 / .1); transform: translateY(-2px); }
 .tpl-card .tpl-board { border-radius: 9px; }
@@ -1688,7 +1693,7 @@ function ScratchCard({ onPick }: { onPick: () => void }) {
   );
 }
 
-export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClassic = true, title, lede, cancelLabel }: {
+export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClassic = true, title, lede, cancelLabel, lightPreviews = false }: {
   onPick: (pick: { document: LayoutDocument; name: string; classic: ClassicSettings | null }) => void;
   onCancel: () => void;
   onScratch?: () => void;
@@ -1698,6 +1703,8 @@ export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClass
   title?: string;
   lede?: string;
   cancelLabel?: string;
+  /** /create guest gallery only: small WebP thumbnails, lazy-loaded below the first rows. */
+  lightPreviews?: boolean;
 }) {
   const { locale, t } = useLocale();
   const L = locale === "es" ? "es" : "en";
@@ -1729,7 +1736,7 @@ export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClass
         </div>
         <button type="button" className="btn btn-quiet" onClick={onCancel}>{cancelLabel ?? t("tpl.cancel")}</button>
       </div>
-      <div className="tpl-filters mt-4" data-testid="gallery-filters">
+      <div className={lightPreviews ? "tpl-filters tpl-filters-guest mt-4" : "tpl-filters mt-4"} data-testid="gallery-filters">
         <FilterRow id="tpl-f-business" label={t("tpl.filterBusiness")}>
           {BUSINESSES.map((id) => (
             <button key={id} type="button" aria-pressed={business === id} onClick={() => setBusiness(id)}>{t(`tpl.business.${id}` as MessageKey)}</button>
@@ -1757,7 +1764,7 @@ export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClass
         {shown.map((entry) => (
           <li key={`${entry.kind}-${entry.id}`} className="min-w-0 flex">
             <button type="button" className="tpl-card w-full" data-testid={entry.kind === "design" ? `template-${entry.id}` : `layout-${entry.id}`} onClick={() => pick(entry)}>
-              {entry.kind === "design" ? <DesignBoard doc={designDocument(entry.design)} art={noArt} />
+              {lightPreviews ? <GalleryPreview entry={entry} index={shown.indexOf(entry)} classicSample={classicSample} /> : entry.kind === "design" ? <DesignBoard doc={designDocument(entry.design)} art={noArt} />
                 : entry.kind === "layout" ? <BoardView engine="layout" doc={sampleLayout(entry.template)} classic={null} art={noArt} brand={null} />
                   : <BoardView engine="classic" doc={classicSample.doc} classic={classicSample.classic} art={noArt} brand={null} />}
               <span className="font-display font-bold text-[15px]">{nameOf(entry)}</span>
@@ -1781,3 +1788,19 @@ export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClass
 }
 
 export { stockPhotoPath };
+
+/** /create guest gallery card preview: same SVG as DesignBoard/BoardView, drawn with small WebP thumbnails. */
+function GalleryPreview({ entry, index, classicSample }: { entry: GalleryEntry; index: number; classicSample: { doc: LayoutDocument; classic: ClassicSettings } }) {
+  const noArt: Art = { imageHref: null, logoHref: null };
+  const svg = entry.kind === "design" ? designSvgWithReport(designDocument(entry.design), { imageHref: null, logoHref: null }).svg
+    : entry.kind === "layout" ? layoutSvg(sampleLayout(entry.template), { imageHref: null })
+      : null;
+  // The first row (and a little more) loads right away; the LCP photo is in the first card.
+  const eager = index < 4;
+  if (svg !== null) {
+    const doc = entry.kind === "design" ? designDocument(entry.design) : sampleLayout((entry as { template: LayoutTemplate }).template);
+    return <GalleryThumb svg={svg} eager={eager} className={orientationOf(doc) === "portrait" ? "is-portrait" : ""} />;
+  }
+  if (entry.kind === "layout") return <BoardView engine="layout" doc={sampleLayout(entry.template)} classic={null} art={noArt} brand={null} />;
+  return <BoardView engine="classic" doc={classicSample.doc} classic={classicSample.classic} art={noArt} brand={null} />;
+}

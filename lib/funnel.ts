@@ -46,7 +46,11 @@ const DETAILS: Record<FunnelEvent, readonly string[]> = {
   signup_prompt: GUEST_ACTIONS,
 };
 
-export type FunnelBody = { event: FunnelEvent; detail?: string };
+/** 0045: optional traffic source sent with a funnel event (hints only; the server reduces every field). */
+export type FunnelSourceHint = { referrer?: string; utm_source?: string; utm_medium?: string; utm_campaign?: string };
+
+/** `src` is optional (0045). Older clients omit it and are counted exactly as before. */
+export type FunnelBody = { event: FunnelEvent; detail?: string; src?: FunnelSourceHint };
 
 /** The (event, detail) pair to record, or null when the body isn't one of the allowed combinations. */
 export function reduceFunnelEvent(body: unknown): { event: FunnelEvent; detail: string } | null {

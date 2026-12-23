@@ -99,11 +99,14 @@ describe("E6: more fonts for boards and Brand Kit", () => {
 
   it("the editor preview loads the same files, never fakes a bold, and uses no font CDN", () => {
     const css = fontFaceCss();
+    expect(css).toContain(`font-family: Inter; src: url("/layout-studio/media/font/inter-extrabold.woff2") format("woff2"); font-weight: 800;`);
     expect(css).toContain(`font-family: Inter; src: url("/layout-studio/media/font/inter-extrabold") format("truetype"); font-weight: 800;`);
+    expect(css).toContain(`font-family: "Bebas Neue"; src: url("/layout-studio/media/font/bebas-neue.woff2") format("woff2"); font-weight: 100 900;`);
     expect(css).toContain(`font-family: "Bebas Neue"; src: url("/layout-studio/media/font/bebas-neue") format("truetype"); font-weight: 100 900;`);
+    expect(css).toContain(`font-family: Lobster; src: url("/layout-studio/media/font/lobster.woff2") format("woff2"); font-weight: 100 900;`);
     expect(css).toContain(`font-family: Lobster; src: url("/layout-studio/media/font/lobster") format("truetype"); font-weight: 100 900;`);
     const route = readFileSync("app/layout-studio/media/font/[name]/route.ts", "utf8");
-    expect(route).toMatch(/Object\.hasOwn\(FILES, name\)/);
+    expect(route).toMatch(/Object\.hasOwn\(FILES, face\)/);
     const sources = ["components/studio-chrome.tsx", "components/brand-kit.tsx", "components/layout-studio.tsx", "app/layout.tsx"].filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\n");
     expect(sources).not.toMatch(/fonts\.googleapis|fonts\.gstatic|use\.typekit|fonts\.bunny/);
   });

@@ -255,7 +255,7 @@ function GuestCreateInner({ designParam, fromParam }: { designParam: string | nu
   if (phase === "gallery" || !draft) {
     return (
       <div className="mx-auto max-w-6xl p-4 md:p-6" data-testid="guest-gallery">
-        <DesignGallery brand={null} includeClassic={false} title={t("guest.galleryTitle")} lede={t("guest.galleryLede")} cancelLabel={t("guest.galleryBack")}
+        <DesignGallery brand={null} includeClassic={false} lightPreviews title={t("guest.galleryTitle")} lede={t("guest.galleryLede")} cancelLabel={t("guest.galleryBack")}
           onCancel={() => { location.assign(locale === "es" ? "/es" : "/"); }}
           onPick={async ({ document, name }) => {
             const d = await startGuestDraft(document, name, "cta");

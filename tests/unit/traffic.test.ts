@@ -41,7 +41,7 @@ describe("traffic: what is collected", () => {
     expect(land({ utm_source: "newsletter" })?.channel).toBe("campaign_other");
     expect(land({})?.channel).toBe("direct");
     const inSite = reduceBeacon({ path: "/es/pricing", landing: false, referrer: "https://www.google.com/", utm_source: "facebook" }, now);
-    expect(inSite).toEqual({ day: "2026-11-16", path: "/es/pricing", landing: false, channel: "", referrerHost: "", utmSource: "" });
+    expect(inSite).toEqual({ day: "2026-11-16", path: "/es/pricing", landing: false, app: false, channel: "", referrerHost: "", utmSource: "" });
     expect(reduceBeacon({ path: "/dashboard", landing: true }, now)).toBeNull();
     expect(reduceBeacon("x", now)).toBeNull();
   });
@@ -72,7 +72,9 @@ describe("traffic: what is collected", () => {
     expect(client).toContain("globalPrivacyControl");
     expect(client).toContain('nav.doNotTrack === "1"');
     expect(client).toContain("if (typeof window === \"undefined\" || browserOptedOut() || browserSignedIn()) return;");
-    expect(beacon).toContain("if (!isTrackedPath(path) || browserOptedOut() || browserSignedIn()) return;");
+    expect(beacon).toContain("if ((!isTrackedPath(path) && !app) || browserOptedOut() || browserSignedIn()) return;");
+    // 0045: /create is the only app path added, and it is not a marketing page.
+    expect(beacon).toContain("const app = isAppTrackedPath(path);");
     expect(readFileSync("components/public-page.tsx", "utf8")).toContain("{dark ? <TrafficBeacon /> : null}");
   });
 });

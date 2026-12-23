@@ -15,6 +15,16 @@ export function isTrackedPath(path: unknown): path is string {
   return typeof path === "string" && TRACKED_PATHS.includes(path);
 }
 
+/**
+ * 0045: the guest board builder, counted as a landing page too (with its source). Kept apart from the marketing
+ * pages so the headline totals of the Website traffic tab stay marketing-only; /create is reported separately.
+ */
+export const APP_TRACKED_PATHS: readonly string[] = ["/create", "/es/create"];
+
+export function isAppTrackedPath(path: unknown): path is string {
+  return typeof path === "string" && APP_TRACKED_PATHS.includes(path);
+}
+
 /** Beacon body. Values are only hints: the server validates and reduces every field. */
 export type TrafficBeaconBody = {
   path: string;
@@ -78,4 +88,26 @@ export type DevTraffic = {
   /** Signup funnel (0032 events + account data). */
   funnel: DevFunnel;
   notes: TrafficNote[];
+  /**
+   * 0045, additive: /create landings by source. Absent until migration 0045 is applied. The headline totals,
+   * daily series, channels and referrers above stay marketing-only; `pages` also lists /create as its own row.
+   */
+  create?: DevTrafficCreate;
+};
+
+export type TrafficSourceRow = { channel: string; referrerHost: string; utmSource: string; landings: number };
+
+export type DevTrafficCreate = {
+  collecting: boolean;
+  firstDay: string | null;
+  pageViews: number;
+  landings: number;
+  daily: { day: string; pageViews: number; landings: number }[];
+  sources: TrafficSourceRow[];
+  /** Funnel steps split by source (funnel_source_daily). collecting=false until 0045 is applied. */
+  funnel: {
+    collecting: boolean;
+    firstDay: string | null;
+    rows: { event: string; detail: string; channel: string; utmSource: string; utmCampaign: string; count: number }[];
+  };
 };
