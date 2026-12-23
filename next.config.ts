@@ -61,6 +61,11 @@ const nextConfig: NextConfig = {
     ];
     return [
       { source: "/:path*", headers: security },
+      // Template sample photos and their gallery thumbnails never change in place.
+      ...["/menu-templates/:path*", "/layout-studio/media/font/:path*"].map((source) => ({
+        source,
+        headers: [...security, { key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      })),
       // SEO: the old production alias serves the same pages as pekkotv.com (TVs and the Android app still use
       // it). Keep it working, but out of search results; canonical tags already point to pekkotv.com.
       { source: "/:path*", has: [{ type: "host", value: "pantalla-chi.vercel.app" }], headers: [{ key: "X-Robots-Tag", value: "noindex" }] },

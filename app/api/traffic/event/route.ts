@@ -1,7 +1,8 @@
 import { allow, clientIp } from "@/lib/server/http";
 import { db } from "@/lib/server/supabase";
 import { pacificDay } from "@/lib/server/dev-analytics/range";
-import { dailySalt, isBotUserAgent, optedOut, visitorHash } from "@/lib/server/traffic";
+import { dailySalt, isBotUserAgent, optedOut, reduceFunnelSource, visitorHash } from "@/lib/server/traffic";
+import { isMissingSchema } from "@/lib/server/schema";
 import { reduceFunnelEvent } from "@/lib/funnel";
 
 export const runtime = "nodejs";
@@ -10,7 +11,8 @@ export const dynamic = "force-dynamic";
 /** Per visitor per hour. A real visit sends a handful of events. */
 const RATE_WINDOW_S = 3600;
 const RATE_MAX = 60;
-const MAX_BODY = 512;
+/** 512 before 0045; the optional source hints (referrer URL + utm tags) need a little more room. */
+const MAX_BODY = 1536;
 
 const done = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 
@@ -45,6 +47,16 @@ export const POST = async (req: Request): Promise<Response> => {
     if (!(await allow(`funnel:${hash}`, RATE_WINDOW_S, RATE_MAX).catch(() => false))) return done();
 
     await db().rpc("funnel_record", { p_day: day, p_event: ev.event, p_detail: ev.detail });
+    // 0045: the same event, also counted by traffic source. Skipped for older clients that send no `src`,
+    // and silently ignored until migration 0045 is applied. Never affects the funnel_daily count above.
+    const src = reduceFunnelSource((body as { src?: unknown }).src, now);
+    if (src) {
+      const r = await db().rpc("funnel_record_source", {
+        p_day: day, p_event: ev.event, p_detail: ev.detail,
+        p_channel: src.channel, p_utm_source: src.utmSource, p_utm_campaign: src.utmCampaign,
+      });
+      if (r.error && !isMissingSchema(r.error)) console.info("funnel-source skipped");
+    }
   } catch {
     /* never affect a page */
   }

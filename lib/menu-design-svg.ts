@@ -164,6 +164,8 @@ export function safeDesignHref(value: string | null | undefined): string | null 
   // Guest editor: a photo kept in this browser (URL.createObjectURL). Only ever drawn in that same page.
   if (/^blob:https?:\/\/[a-z0-9.:-]+\/[0-9a-f-]{36}$/i.test(value)) return value;
   if (/^\/menu-templates\/[a-z]+\.jpg$/.test(value)) return value;
+  // Gallery thumbnails (browser only, /create template gallery).
+  if (/^\/menu-templates\/thumb\/[a-z]+\.webp$/.test(value)) return value;
   return null;
 }
 function aspect(doc: LayoutDocument) {

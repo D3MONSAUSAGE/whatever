@@ -1,5 +1,5 @@
 import type { DevAnalytics } from "@/lib/dev-analytics";
-import { TRAFFIC_CHANNELS, type DevTraffic, type TrafficNote } from "@/lib/traffic";
+import { TRAFFIC_CHANNELS, type DevTraffic, type DevTrafficCreate, type TrafficNote, type TrafficSourceRow } from "@/lib/traffic";
 import type { Range } from "@/lib/server/dev-analytics/range";
 import { CTA_LOCATIONS, SIGNUP_ERROR_CODES, TEMPLATE_TRY_SPOTS, type DevFunnel } from "@/lib/funnel";
 
@@ -41,6 +41,42 @@ export type TrafficSnapshot = {
   sources: { channel: string; referrer_host: string; utm_source: string; landings: number }[];
 };
 
+/** 0045: the additive "create" block of dev_traffic_snapshot. */
+export type CreateSnapshot = {
+  first_day: string | null;
+  page_views: number;
+  landings: number;
+  daily: { day: string; page_views: number; landings: number }[];
+  sources: { channel: string; referrer_host: string; utm_source: string; landings: number }[];
+};
+/** 0045: rows returned by dev_funnel_source_snapshot. */
+export type FunnelSourceSnapshot = {
+  first_day: string | null;
+  rows: { event: string; detail: string; channel: string; utm_source: string; utm_campaign: string; count: number }[];
+};
+
+const sourceRow = (s: { channel: string; referrer_host: string; utm_source: string; landings: number }): TrafficSourceRow =>
+  ({ channel: s.channel, referrerHost: s.referrer_host, utmSource: s.utm_source, landings: s.landings });
+
+const day10 = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : null);
+
+function buildCreate(create: CreateSnapshot | null | undefined, funnelSource: FunnelSourceSnapshot | null | undefined): DevTrafficCreate | undefined {
+  if (!create) return undefined;
+  return {
+    collecting: true,
+    firstDay: day10(create.first_day),
+    pageViews: create.page_views ?? 0,
+    landings: create.landings ?? 0,
+    daily: (create.daily ?? []).map((d) => ({ day: String(d.day).slice(0, 10), pageViews: d.page_views, landings: d.landings })),
+    sources: (create.sources ?? []).map(sourceRow).sort((a, b) => b.landings - a.landings),
+    funnel: {
+      collecting: !!funnelSource,
+      firstDay: day10(funnelSource?.first_day),
+      rows: (funnelSource?.rows ?? []).map((r) => ({ event: r.event, detail: r.detail, channel: r.channel, utmSource: r.utm_source, utmCampaign: r.utm_campaign, count: r.count })),
+    },
+  };
+}
+
 const rate = (num: number | null, den: number): number | null => (num === null || den <= 0 ? null : num / den);
 
 /**
@@ -50,7 +86,7 @@ const rate = (num: number | null, den: number): number | null => (num === null |
  * the same range; nothing joins an individual visitor to an account.
  * `traffic` null means migration 0031 isn't applied: totals are zero and collecting=false (no invented data).
  */
-export function buildTrafficReport(input: { traffic: TrafficSnapshot | null; funnel?: FunnelSnapshot | null; customers: DevAnalytics; range: Range; now: Date }): DevTraffic {
+export function buildTrafficReport(input: { traffic: TrafficSnapshot | null; funnel?: FunnelSnapshot | null; customers: DevAnalytics; range: Range; now: Date; create?: CreateSnapshot | null; funnelSource?: FunnelSourceSnapshot | null }): DevTraffic {
   const { traffic, customers, range, now } = input;
   const daily = (traffic?.daily ?? []).map((d) => ({ day: String(d.day).slice(0, 10), visitors: d.visitors, pageViews: d.page_views, landings: d.landings }));
   const totals = daily.reduce((t, d) => ({ visitors: t.visitors + d.visitors, pageViews: t.pageViews + d.pageViews, landings: t.landings + d.landings }), { visitors: 0, pageViews: 0, landings: 0 });
@@ -83,11 +119,18 @@ export function buildTrafficReport(input: { traffic: TrafficSnapshot | null; fun
     firstDay: traffic?.first_day ? String(traffic.first_day).slice(0, 10) : null,
     totals,
     daily,
-    pages: (traffic?.pages ?? []).map((p) => ({ path: p.path, landings: p.landings, pageViews: p.page_views })).slice(0, 12),
+    // Marketing pages first (top 12, as before); /create rows (0045) are appended so they never push a marketing page out.
+  pages: [
+    ...(traffic?.pages ?? []).filter((p) => !isCreatePath(p.path)).map((p) => ({ path: p.path, landings: p.landings, pageViews: p.page_views })).slice(0, 12),
+    ...(traffic?.pages ?? []).filter((p) => isCreatePath(p.path)).map((p) => ({ path: p.path, landings: p.landings, pageViews: p.page_views })),
+  ],
     channels,
     referrers: [...referrers.entries()].map(([host, landings]) => ({ host, landings })).sort((a, b) => b.landings - a.landings || a.host.localeCompare(b.host)).slice(0, 10),
     registrations: { customers: registered, conversion: traffic ? rate(registered, totals.visitors) : null },
     funnel: buildFunnel({ funnel: input.funnel ?? null, landings: totals.landings, registrations: registered, confirmed: customers.overview.users.confirmedNewInRange }),
     notes,
+    ...(buildCreate(input.create, input.funnelSource) ? { create: buildCreate(input.create, input.funnelSource) } : {}),
   };
 }
+
+const isCreatePath = (path: string) => path === "/create" || path === "/es/create";
