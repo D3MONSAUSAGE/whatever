@@ -136,10 +136,18 @@ const STYLES = `${FONT_CSS}
 .tpl-filter-controls .seg > button { display: inline-flex; align-items: center; gap: 6px; }
 .tpl-filter-controls .seg > button svg { width: 16px; height: 16px; flex: none; }
 @media (max-width: 639px) { .tpl-filters { grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .tpl-filter-label { min-height: 0; } .tpl-filter-label:not(:first-child) { margin-top: 6px; } }
-/* /create guest gallery: reserve the filter bar's final height on phones, so nothing below it moves while
-   the page fonts load or the rows settle (CLS). Heights match the rendered bar at each phone width. */
-@media (max-width: 639px) { .tpl-filters-guest { min-height: 232px; } }
-@media (max-width: 359px) { .tpl-filters-guest { min-height: 300px; } }
+/* /create guest gallery: the gallery is drawn only after its JavaScript runs. By then a web font that is not
+   loaded yet would be shown in its fallback font and swapped later, and the swap re-wraps the filter rows, the
+   heading or the intro line, which moves everything below (layout shift). These copies of the same font files use
+   font-display: optional, so each one is either ready when the gallery first appears or not used on that visit;
+   either way the text never changes font afterwards. app/create/layout.tsx preloads them so they are normally
+   ready. The page-wide Figtree, Gabarito and Inter faces are unchanged. */
+@font-face { font-family: "Figtree Create"; src: url("/fonts/Figtree-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: optional; }
+@font-face { font-family: "Gabarito Create"; src: url("/fonts/Gabarito-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: optional; }
+@font-face { font-family: "Inter Create"; src: url("/fonts/Inter-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: optional; }
+.tpl-guest .tpl-filters-guest, .tpl-guest .tpl-filters-guest * { font-family: "Figtree Create", ui-sans-serif, system-ui, sans-serif; }
+.tpl-guest .font-display, .tpl-guest .btn { font-family: "Gabarito Create", ui-sans-serif, system-ui, sans-serif; }
+.tpl-guest p.text-sm { font-family: "Inter Create", ui-sans-serif, system-ui, sans-serif; }
 .tpl-card { display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 10px; border: 1px solid var(--color-line); border-radius: 14px; background: #fff; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .tpl-card:hover { border-color: var(--color-primary); box-shadow: 0 10px 26px rgb(11 18 32 / .1); transform: translateY(-2px); }
 .tpl-card .tpl-board { border-radius: 9px; }
@@ -1727,7 +1735,7 @@ export function DesignGallery({ onPick, onCancel, onScratch, brand, includeClass
   const blurbOf = (entry: GalleryEntry) => (entry.kind === "design" ? entry.design.blurb[L] : t(`lo.${entry.id}.blurb` as MessageKey));
 
   return (
-    <section className="mb-6" data-testid="design-gallery" aria-labelledby="tpl-gallery-title">
+    <section className={lightPreviews ? "tpl-guest mb-6" : "mb-6"} data-testid="design-gallery" aria-labelledby="tpl-gallery-title">
       <style>{STYLES}</style>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
