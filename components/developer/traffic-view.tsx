@@ -7,6 +7,7 @@ import type { MessageKey } from "@/lib/i18n/index";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase-browser";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/dev-analytics";
 import type { DevTraffic } from "@/lib/traffic";
+import { CreateSourcePanel } from "@/components/developer/create-source-panel";
 
 /**
  * Developer console "Website traffic" tab. Holds no data itself: everything comes from
@@ -176,6 +177,8 @@ export function TrafficReport({ data }: { data: DevTraffic }) {
       </div>
 
       <FunnelPanel funnel={data.funnel} />
+
+      <CreateSourcePanel data={data} />
 
       <ul className="dc-notes" data-testid="tr-notes">
         {notes.map((n) => (
