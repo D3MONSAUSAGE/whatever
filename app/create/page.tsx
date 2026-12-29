@@ -10,8 +10,12 @@ import { PrivacyChoicesLink } from "@/components/meta/privacy-choices-link";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getT();
-  return { title: t("guest.metaTitle"), robots: { index: false, follow: false } };
+  const [t, locale] = [await getT(), await getLocale()];
+  return {
+    title: t("guest.metaTitle"),
+    alternates: { canonical: locale === "es" ? "/es/create" : "/create" },
+    robots: { index: false, follow: false },
+  };
 }
 
 /**

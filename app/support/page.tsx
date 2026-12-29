@@ -4,6 +4,7 @@ import { PublicPage } from "@/components/public-page";
 import { ContactBlock } from "@/components/contact-block";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { marketingMetadata } from "@/lib/seo";
+import { WebPageStructuredData } from "@/components/site/structured-data";
 import type { MessageKey } from "@/lib/i18n/index";
 import { rich } from "@/components/i18n/rich";
 
@@ -19,9 +20,10 @@ const ITEMS: { id: string; href?: string }[] = [
 ];
 
 export default async function Support() {
-  const t = await getT();
+  const [t, locale] = [await getT(), await getLocale()];
   return (
     <PublicPage theme="dark">
+      <WebPageStructuredData path="/support" locale={locale} name={t("support.metaTitle")} description={t("support.metaDescription")} />
       <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight"><span className="mk-gradient-text">{t("support.title")}</span></h1>
       <p className="text-muted mt-3 text-lg">{t("support.lede")}</p>
       <div className="mt-6 grid gap-3">

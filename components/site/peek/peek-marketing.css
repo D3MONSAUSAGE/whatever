@@ -382,3 +382,39 @@
   .pkm .pkm-about-founder { grid-template-columns: 360px 1fr; gap: 44px; align-items: start; }
   .pkm .pkm-about-what { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---------- Public SEO setup guides ---------- */
+.pkm .pkm-guide-head { max-width: 780px; }
+.pkm .pkm-guide-grid { display: grid; gap: 16px; margin-top: 20px; }
+@media (min-width: 768px) {
+  .pkm .pkm-guide-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pkm .pkm-guide-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.pkm .pkm-guide-card { display: flex; flex-direction: column; gap: 10px; }
+.pkm .pkm-guide-badge {
+  display: inline-flex; align-self: flex-start; padding: 4px 10px; border-radius: 999px;
+  background: var(--m-tint); color: var(--m-on-tint); font: 700 12px var(--m-text-font); letter-spacing: 0.02em;
+}
+.pkm .pkm-guide-badge-yellow { background: var(--m-yellow); color: var(--m-ink); }
+.pkm .pkm-guide-h3 { font-size: 20px; line-height: 1.25; font-weight: 800; }
+.pkm .pkm-guide-steps { display: grid; gap: 20px; margin-top: 24px; }
+.pkm .pkm-guide-step { display: grid; gap: 20px; align-items: center; }
+@media (min-width: 960px) {
+  .pkm .pkm-guide-step { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 32px; }
+}
+.pkm .pkm-guide-step-copy { display: flex; flex-direction: column; gap: 12px; }
+.pkm .pkm-guide-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 12px;
+  background: var(--m-primary); color: #fff; font: 800 15px var(--m-display);
+}
+.pkm .pkm-guide-bullets { margin-top: 4px; display: grid; gap: 8px; }
+.pkm .pkm-guide-figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.pkm .pkm-guide-caption { font-size: 13px; color: var(--m-muted); }
+.pkm .pkm-guide-related {
+  display: flex; flex-direction: column; gap: 16px; align-items: flex-start;
+  background: var(--m-surface2); border-color: var(--m-line);
+}
+@media (min-width: 768px) {
+  .pkm .pkm-guide-related { flex-direction: row; align-items: center; justify-content: space-between; }
+}
+.pkm .pkm-guide-related-link { white-space: normal; text-align: left; }

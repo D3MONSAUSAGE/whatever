@@ -45,6 +45,8 @@ export const en = {
   "footer.help": "Help",
   "footer.legal": "Legal",
   "footer.startTrial": "Start free trial",
+  "footer.guideGeneral": "Smart TV setup guide",
+  "footer.guideMenu": "Menu on a Smart TV guide",
   "footer.contact": "Contact",
   "footer.terms": "Terms",
   "footer.privacy": "Privacy",

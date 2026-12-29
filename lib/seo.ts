@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { publicAppOrigin } from "@/lib/public-url";
 import type { Locale } from "@/lib/i18n/locales";
+import { CHANGELOG } from "@/lib/changelog";
 
 /**
  * Search-engine helpers for the public marketing site.
@@ -11,14 +12,61 @@ import type { Locale } from "@/lib/i18n/locales";
  */
 export const SITE_NAME = "Pekko";
 
+/** Public setup guides that exist in English and under /es. */
+export const GUIDE_PATHS = [
+  "/guides/display-content-on-smart-tv",
+  "/guides/put-menu-on-smart-tv-without-usb",
+] as const;
+export type GuidePath = (typeof GUIDE_PATHS)[number];
+
 /** Marketing pages that exist in English and under /es. Order is the sitemap order. */
-export const MARKETING_PATHS = ["/", "/features", "/pricing", "/faq", "/support", "/contact", "/about", "/changelog"] as const;
+export const MARKETING_PATHS = [
+  "/",
+  "/features",
+  "/pricing",
+  "/faq",
+  "/support",
+  "/contact",
+  "/about",
+  "/changelog",
+  ...GUIDE_PATHS,
+] as const;
 export type MarketingPath = (typeof MARKETING_PATHS)[number];
 
 /** English-only public pages that are still worth indexing. */
 export const ENGLISH_ONLY_PUBLIC_PATHS = ["/terms", "/privacy", "/account-deletion"] as const;
 
 export const SPANISH_PREFIX = "/es";
+
+/**
+ * Real last-modified ISO dates (YYYY-MM-DD, Pacific Time) for meaningful public page updates,
+ * derived from git history and release dates. Never use build time / new Date().
+ */
+export const PAGE_LASTMOD: Readonly<Record<string, string>> = {
+  "/": "2026-11-28",
+  "/es": "2026-12-28",
+  "/features": "2026-12-28",
+  "/es/features": "2026-12-28",
+  "/pricing": "2026-11-28",
+  "/es/pricing": "2026-12-28",
+  "/faq": "2026-11-28",
+  "/es/faq": "2026-12-28",
+  "/support": "2026-12-28",
+  "/es/support": "2026-12-28",
+  "/contact": "2026-12-28",
+  "/es/contact": "2026-12-28",
+  "/about": "2026-11-28",
+  "/es/about": "2026-12-28",
+  "/changelog": CHANGELOG[0]?.date ?? "2026-11-28",
+  "/es/changelog": "2026-12-28",
+  "/guides/display-content-on-smart-tv": "2026-12-28",
+  "/es/guides/display-content-on-smart-tv": "2026-12-28",
+  "/guides/put-menu-on-smart-tv-without-usb": "2026-12-28",
+  "/es/guides/put-menu-on-smart-tv-without-usb": "2026-12-28",
+  "/terms": "2026-11-29",
+  "/privacy": "2026-11-29",
+  "/account-deletion": "2026-12-28",
+};
 
 export function siteOrigin(env: NodeJS.ProcessEnv = process.env): string {
   return publicAppOrigin(env);
@@ -28,7 +76,7 @@ export function isMarketingPath(path: string): path is MarketingPath {
   return (MARKETING_PATHS as readonly string[]).includes(path);
 }
 
-/** /es/pricing → { base: "/pricing", locale: "es" }. Anything else that is not a localized marketing URL → null. */
+/** /es/pricing → { base: "/pricing" }. Anything else that is not a localized marketing URL → null. */
 export function parseSpanishPath(pathname: string): { base: MarketingPath } | null {
   if (pathname === SPANISH_PREFIX || pathname === `${SPANISH_PREFIX}/`) return { base: "/" };
   if (!pathname.startsWith(`${SPANISH_PREFIX}/`)) return null;
@@ -90,6 +138,36 @@ export function marketingMetadata({ path, locale, title, description }: {
       url,
       locale: OG_LOCALE[locale],
       alternateLocale: [OG_LOCALE[locale === "es" ? "en" : "es"]],
+      images: ogImages(),
+    },
+    twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE_PATH] },
+  };
+}
+
+/**
+ * Title, description, self-canonical, reciprocal hreflang, and Article Open Graph tags for a public guide.
+ */
+export function articleMetadata({ path, locale, title, description, publishedTime, modifiedTime }: {
+  path: GuidePath; locale: Locale; title: string; description: string; publishedTime: string; modifiedTime: string;
+}): Metadata {
+  const url = localizedPath(path, locale);
+  return {
+    title: { absolute: title },
+    description,
+    alternates: {
+      canonical: url,
+      languages: { en: localizedPath(path, "en"), es: localizedPath(path, "es"), "x-default": localizedPath(path, "en") },
+    },
+    openGraph: {
+      type: "article",
+      siteName: SITE_NAME,
+      title,
+      description,
+      url,
+      locale: OG_LOCALE[locale],
+      alternateLocale: [OG_LOCALE[locale === "es" ? "en" : "es"]],
+      publishedTime,
+      modifiedTime,
       images: ogImages(),
     },
     twitter: { card: "summary_large_image", title, description, images: [OG_IMAGE_PATH] },

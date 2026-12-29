@@ -25,7 +25,7 @@ describe("presentation site copy", () => {
     expect(home).toContain('t("mk.hero.check2")');
     expect(en["mk.hero.check2"]).toBe("No credit card");
     expect(SIGNUP_HREF).toBe("/signup");
-    expect(signup).toContain('redirect("/login?mode=up")');
+    expect(signup).toContain('initialMode="up"');
 
     const feature = FEATURES.find((item) => item.id === "media");
     expect(feature).toEqual({

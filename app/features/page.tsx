@@ -8,6 +8,7 @@ import { SHOTS } from "@/lib/marketing";
 import { sampleCopy, SAMPLE_MEDIA, type SampleCopy } from "@/lib/marketing-samples";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { marketingHref, marketingMetadata } from "@/lib/seo";
+import { WebPageStructuredData } from "@/components/site/structured-data";
 import type { MessageKey, T } from "@/lib/i18n/index";
 import { FeatureGrid, Screenshot, SectionHeading, SIGNUP_HREF, TrialCta } from "@/components/site/sections";
 import { Tv, SampleNote } from "@/components/site/marketing/tv";
@@ -99,9 +100,11 @@ export default async function Features() {
   const t = await getT();
   const locale = await getLocale();
   const c = sampleCopy(locale);
+  const ld = <WebPageStructuredData path="/features" locale={locale} name={t("features.metaTitle")} description={t("features.metaDescription")} />;
   if (marketingPeek()) {
     return (
       <PeekPage base="/features">
+        {ld}
         <PeekFeaturesPage />
       </PeekPage>
     );

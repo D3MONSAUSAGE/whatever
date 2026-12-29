@@ -105,7 +105,7 @@ async function PeekFooter({ base }: { base: MarketingPath }) {
   const locale = await getLocale();
   const cols: { title: MessageKey; links: [string, string][] }[] = [
     { title: "footer.product", links: [[t("nav.features"), "/features"], [t("nav.pricing"), "/pricing"], [t("nav.faq"), "/faq"], [t("footer.about"), "/about"], [t("footer.changelog"), "/changelog"], [t("home2.cta"), createMenuHref()], [t("nav.login"), "/login"]] },
-    { title: "footer.help", links: [[t("common.support"), "/support"], [t("footer.contact"), "/contact"]] },
+    { title: "footer.help", links: [[t("common.support"), "/support"], [t("footer.contact"), "/contact"], [t("footer.guideGeneral"), "/guides/display-content-on-smart-tv"], [t("footer.guideMenu"), "/guides/put-menu-on-smart-tv-without-usb"]] },
     { title: "footer.legal", links: [[t("footer.terms"), "/terms"], [t("footer.privacy"), "/privacy"], [t("footer.billingTerms"), "/terms#billing"], [t("footer.deleteAccount"), "/account-deletion"]] },
   ];
   return (
