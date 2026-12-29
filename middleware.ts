@@ -53,7 +53,9 @@ export function languageSwitchRedirect(request: NextRequest): NextResponse | nul
  * visitor keeps Spanish on the next page, exactly as if they had picked Español in the language menu.
  */
 export function spanishMarketingRewrite(request: NextRequest): NextResponse | null {
-  const match = parseSpanishPath(request.nextUrl.pathname);
+  const pathname = request.nextUrl.pathname;
+  const isEsCreate = pathname === "/es/create" || pathname === "/es/create/";
+  const match = isEsCreate ? { base: "/create" } : parseSpanishPath(pathname);
   if (!match) return null;
   const url = request.nextUrl.clone();
   url.pathname = match.base;

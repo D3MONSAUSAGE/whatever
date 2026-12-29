@@ -86,7 +86,7 @@ describe("SEO: robots, sitemap and metadata", () => {
     const home = urls.find((u) => u.url === "https://pekkotv.com/")!;
     expect(home.alternates?.languages).toEqual({ en: "https://pekkotv.com/", es: "https://pekkotv.com/es", "x-default": "https://pekkotv.com/" });
     expect(urls.some((u) => u.url.includes("/dashboard") || u.url.includes("/login") || u.url.includes("/api"))).toBe(false);
-    expect(urls.every((u) => u.lastModified === undefined)).toBe(true);
+    expect(urls.every((u) => typeof u.lastModified === "string" && /^\d{4}-\d{2}-\d{2}$/.test(u.lastModified))).toBe(true);
   });
 
   it("gives each language its own canonical and both hreflang alternates", () => {
@@ -170,7 +170,7 @@ describe("SEO: changelog, llms.txt, IndexNow and layout count", () => {
     const urls = sitemap();
     expect(urls.some((u) => u.url === "https://pekkotv.com/changelog")).toBe(true);
     expect(urls.some((u) => u.url === "https://pekkotv.com/es/changelog")).toBe(true);
-    expect(urls.every((u) => u.lastModified === undefined)).toBe(true);
+    expect(urls.every((u) => typeof u.lastModified === "string" && /^\d{4}-\d{2}-\d{2}$/.test(u.lastModified))).toBe(true);
   });
 
   it("serves a factual llms.txt and a public IndexNow key file", () => {
@@ -206,5 +206,47 @@ describe("SEO: changelog, llms.txt, IndexNow and layout count", () => {
     expect(en["mk.fx.menuBody"]).not.toMatch(/eight layouts/i);
     expect(es["mk.fx.menuBody"]).toContain("46 diseños");
     expect(es["mk.fx.menuBody"]).not.toMatch(/ocho diseños/i);
+  });
+});
+
+describe("SEO: organic guides, distinct auth titles, /es/create, and sameAs", () => {
+  it("lists all four EN/ES guide pages in the sitemap with reciprocal hreflang and real lastmod", () => {
+    const urls = sitemap();
+    for (const p of [
+      "https://pekkotv.com/guides/display-content-on-smart-tv",
+      "https://pekkotv.com/es/guides/display-content-on-smart-tv",
+      "https://pekkotv.com/guides/put-menu-on-smart-tv-without-usb",
+      "https://pekkotv.com/es/guides/put-menu-on-smart-tv-without-usb",
+    ]) {
+      const entry = urls.find((u) => u.url === p);
+      expect(entry, p).toBeDefined();
+      expect(entry?.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(entry?.alternates?.languages?.en).toMatch(/^https:\/\/pekkotv\.com\/guides\//);
+      expect(entry?.alternates?.languages?.es).toMatch(/^https:\/\/pekkotv\.com\/es\/guides\//);
+    }
+  });
+
+  it("gives /login and /signup distinct titles, self-canonicals, and noindex", () => {
+    const login = readFileSync("app/login/layout.tsx", "utf8");
+    const signup = readFileSync("app/signup/layout.tsx", "utf8");
+    expect(login).toContain('canonical: "/login"');
+    expect(signup).toContain('canonical: "/signup"');
+    expect(login).toContain("index: false");
+    expect(signup).toContain("index: false");
+    const loginTitle = login.match(/absolute:\s*"([^"]+)"/)?.[1];
+    const signupTitle = signup.match(/absolute:\s*"([^"]+)"/)?.[1];
+    expect(loginTitle).toBeTruthy();
+    expect(signupTitle).toBeTruthy();
+    expect(loginTitle).not.toBe(signupTitle);
+  });
+
+  it("includes verified Google Play and official social sameAs in Organization JSON-LD, and nothing else", async () => {
+    const { ORGANIZATION_SAME_AS } = await import("@/components/site/structured-data");
+    expect([...ORGANIZATION_SAME_AS]).toEqual([
+      "https://play.google.com/store/apps/details?id=com.pekkotv.app",
+      "https://www.instagram.com/pekkoapp/",
+      "https://www.facebook.com/profile.php?id=61596313233287",
+      "https://www.youtube.com/@pekkotv",
+    ]);
   });
 });

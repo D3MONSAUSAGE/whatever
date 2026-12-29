@@ -13,6 +13,8 @@ Pekko is independent software made in Los Angeles by Francisco Lopez.
 - About: https://pekkotv.com/about
 - Changelog: https://pekkotv.com/changelog
 - Create a menu: https://pekkotv.com/create
+- Smart TV setup guide: https://pekkotv.com/guides/display-content-on-smart-tv
+- Menu on a Smart TV without USB guide: https://pekkotv.com/guides/put-menu-on-smart-tv-without-usb
 
 Spanish-language versions of the marketing pages are at https://pekkotv.com/es and the matching /es/... paths.
 
