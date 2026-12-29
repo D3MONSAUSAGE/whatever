@@ -267,7 +267,7 @@ describe.skipIf(!databaseUrl)("0031 website traffic", () => {
     await client.query(mig);
     await client.query(mig); // safe to re-run
     const { TRACKED_PATHS } = await import("@/lib/traffic");
-    for (const p of TRACKED_PATHS.filter((p) => !p.includes("changelog"))) await rec("2026-12-20", H(31), p, false);
+    for (const p of TRACKED_PATHS.filter((p) => !p.includes("changelog") && !p.includes("/guides/"))) await rec("2026-12-20", H(31), p, false);
     await expect(rec("2026-12-20", H(32), "/aboutx", false)).rejects.toMatchObject({ code: "23514" });
     await expect(rec("2026-12-20", H(34), "/changelog", false)).rejects.toMatchObject({ code: "23514" });
     await client.query(readFileSync(path.join(process.cwd(), "supabase/rollback/0040_traffic_about_page.sql"), "utf8"));
@@ -282,12 +282,29 @@ describe.skipIf(!databaseUrl)("0031 website traffic", () => {
     await client.query(mig);
     await client.query(mig); // safe to re-run
     const { TRACKED_PATHS } = await import("@/lib/traffic");
-    for (const p of TRACKED_PATHS) await rec("2026-12-21", H(41), p, false);
+    for (const p of TRACKED_PATHS.filter((p) => !p.includes("/guides/"))) await rec("2026-12-21", H(41), p, false);
     await expect(rec("2026-12-21", H(42), "/changelogx", false)).rejects.toMatchObject({ code: "23514" });
     await client.query(readFileSync(path.join(process.cwd(), "supabase/rollback/0041_traffic_changelog_page.sql"), "utf8"));
     expect((await client.query(`select count(*)::int as n from public.traffic_daily where path in ('/changelog', '/es/changelog')`)).rows[0].n).toBe(0);
     await expect(rec("2026-12-21", H(43), "/es/changelog", false)).rejects.toMatchObject({ code: "23514" });
     await rec("2026-12-21", H(44), "/about", false); // About stays allowed after 0041 rollback
     await client.query(mig); // leave 0041 applied
+  });
+
+  it("0046 adds the setup guides (/guides/<slug>, /es/guides/<slug>) and keeps every other path as strict as 0045", async () => {
+    const { TRACKED_PATHS } = await import("@/lib/traffic");
+    const guides = TRACKED_PATHS.filter((p) => p.includes("/guides/"));
+    expect(guides).toHaveLength(4);
+    for (const p of guides) await expect(rec("2026-12-22", H(50), p, false)).rejects.toMatchObject({ code: "23514" });
+    const mig = readFileSync(path.join(process.cwd(), "supabase/migrations/0046_traffic_guides_pages.sql"), "utf8");
+    await client.query(mig);
+    await client.query(mig); // safe to re-run
+    for (const p of TRACKED_PATHS) await rec("2026-12-22", H(51), p, false);
+    for (const p of ["/guides/a-future-guide", "/es/guides/a-future-guide", "/create", "/es/create", "/giveaway", "/es/giveaway"]) {
+      await rec("2026-12-22", H(52), p, false);
+    }
+    for (const bad of ["/guides", "/es/guides", "/guides/", "/guides/Bad-Slug", "/guides/a/b", "/es/guides/a/b", "/guides/-a", "/guides/a-", "/guidesx/a", "/dashboard", "/login", "/guides/a "]) {
+      await expect(rec("2026-12-22", H(53), bad, false), bad).rejects.toMatchObject({ code: "23514" });
+    }
   });
 });

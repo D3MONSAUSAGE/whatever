@@ -11,6 +11,9 @@ import type { T } from "@/lib/i18n/index";
  */
 export const ORGANIZATION_SAME_AS = [
   "https://play.google.com/store/apps/details?id=com.pekkotv.app",
+  "https://www.instagram.com/pekkoapp/",
+  "https://www.facebook.com/profile.php?id=61596313233287",
+  "https://www.youtube.com/@pekkotv",
 ] as const;
 
 /**

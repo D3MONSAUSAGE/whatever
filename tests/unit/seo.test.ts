@@ -240,9 +240,13 @@ describe("SEO: organic guides, distinct auth titles, /es/create, and sameAs", ()
     expect(loginTitle).not.toBe(signupTitle);
   });
 
-  it("includes verified Google Play sameAs in Organization JSON-LD", () => {
-    const src = readFileSync("components/site/structured-data.tsx", "utf8");
-    expect(src).toContain("https://play.google.com/store/apps/details?id=com.pekkotv.app");
-    expect(src).toContain("sameAs");
+  it("includes verified Google Play and official social sameAs in Organization JSON-LD, and nothing else", async () => {
+    const { ORGANIZATION_SAME_AS } = await import("@/components/site/structured-data");
+    expect([...ORGANIZATION_SAME_AS]).toEqual([
+      "https://play.google.com/store/apps/details?id=com.pekkotv.app",
+      "https://www.instagram.com/pekkoapp/",
+      "https://www.facebook.com/profile.php?id=61596313233287",
+      "https://www.youtube.com/@pekkotv",
+    ]);
   });
 });
