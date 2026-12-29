@@ -23,14 +23,16 @@ describe("About page and founder note (HeyCatch quick win #2)", () => {
     for (const k of keys) expect((es as Record<string, string>)[k], k).toBeTruthy();
   });
 
-  it("states only the facts the founder supplied: COO (never owner) of Guanatos Tacos, since 2021, Software Engineering", () => {
+  it("states only the facts the founder supplied: COO (never owner) for a franchising company in Southern California, since 2021, Software Engineering", () => {
     const all = keys.map((k) => (en as Record<string, string>)[k]).join("\n");
-    expect(all).toContain("Chief Operating Officer");
+    expect(all).toContain("Chief Operations Officer");
+    expect(all).toContain("Southern California");
     expect(all).toContain("2021");
     expect(all).toContain("Software Engineering");
     expect(all).not.toMatch(/\bowner\b|\bowns\b|my (own )?restaurant|his restaurant/i);
     const allEs = keys.map((k) => (es as Record<string, string>)[k]).join("\n");
     expect(allEs).toContain("Director de Operaciones");
+    expect(all + allEs).not.toMatch(/guanatos/i);
     expect(allEs).not.toMatch(/dueño|propietario|su restaurante|mi restaurante/i);
     // No location, testimonials, customer counts or achievements.
     expect(all + allEs).not.toMatch(/testimonial|review|customers? (trust|use)|\d+\+? (restaurants|businesses|customers)|award/i);

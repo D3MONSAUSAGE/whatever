@@ -6,7 +6,7 @@ import { PeekFinal, Icon } from "@/components/site/peek/sections";
 
 /**
  * Founder credibility (HeyCatch quick win #2). Every fact here comes from the founder (Nov 29 2026): name, role at
- * Pekko and at Guanatos Tacos (Chief Operating Officer, not the owner), working there since 2021, a Software Engineering
+ * Pekko and at a franchising company in Southern California (Chief Operations Officer, not the owner), working there since 2021, a Software Engineering
  * degree, and the founder story. No testimonials, customer numbers or achievements are stated.
  */
 export const FOUNDER = {

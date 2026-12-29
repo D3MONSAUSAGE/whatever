@@ -65,7 +65,8 @@ export async function PeekPage({ base, children }: { base: MarketingPath; childr
   // On the home page the nav jumps to its sections; elsewhere it opens those sections on the home page.
   const section = (id: string) => (base === "/" ? `#${id}` : `${home}#${id}`);
   const cta = t("home2.cta");
-  const start = createMenuHref();
+  const createHref = createMenuHref();
+  const start = locale === "es" && createHref === "/create" ? "/es/create" : createHref;
   return (
     <div className="pkm" lang={locale} data-testid="pkm-root">
       <header className="pkm-header" data-testid="site-nav">
@@ -120,7 +121,7 @@ async function PeekFooter({ base }: { base: MarketingPath }) {
           {cols.map((c) => (
             <nav key={c.title} aria-label={t(c.title)}>
               <h2>{t(c.title)}</h2>
-              {c.links.map(([label, href]) => <Link key={href} href={marketingHref(href, locale)}>{label}</Link>)}
+              {c.links.map(([label, href]) => <Link key={href} href={locale === "es" && href === "/create" ? "/es/create" : marketingHref(href, locale)}>{label}</Link>)}
               {c.title === "footer.legal" ? <PrivacyChoicesLink className="pkm-choices" /> : null}
             </nav>
           ))}
