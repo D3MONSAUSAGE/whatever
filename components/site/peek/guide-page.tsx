@@ -85,19 +85,26 @@ export function PeekGuidePage({ path, locale }: { path: GuidePath; locale: Local
                   ) : null}
                 </div>
                 {step.image ? (
-                  <figure className="pkm-guide-figure">
-                    <div className="pkm-shot">
-                      <img
-                        src={step.image.src}
-                        alt={step.image.alt}
-                        width={step.image.width}
-                        height={step.image.height}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </div>
-                    <figcaption className="pkm-guide-caption">{step.image.caption}</figcaption>
-                  </figure>
+                  <div className="pkm-guide-media">
+                    {[step.image, ...(step.extraImages ?? [])].map((image) => {
+                      const portrait = image.height > image.width && image.src.includes("/phone-");
+                      return (
+                        <figure key={image.src} className={`pkm-guide-figure${portrait ? " is-phone" : ""}`}>
+                          <div className="pkm-shot">
+                            <img
+                              src={image.src}
+                              alt={image.alt}
+                              width={image.width}
+                              height={image.height}
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </div>
+                          <figcaption className="pkm-guide-caption">{image.caption}</figcaption>
+                        </figure>
+                      );
+                    })}
+                  </div>
                 ) : null}
               </li>
             ))}

@@ -418,3 +418,6 @@
   .pkm .pkm-guide-related { flex-direction: row; align-items: center; justify-content: space-between; }
 }
 .pkm .pkm-guide-related-link { white-space: normal; text-align: left; }
+
+.pkm .pkm-guide-media { display: grid; gap: 16px; min-width: 0; }
+.pkm .pkm-guide-figure.is-phone { width: 100%; max-width: 360px; justify-self: center; }

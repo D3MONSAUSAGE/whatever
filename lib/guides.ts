@@ -4,12 +4,15 @@ import type { GuidePath } from "@/lib/seo";
 export const GUIDE_PUBLISHED = "2026-12-28";
 export const GUIDE_MODIFIED = "2026-12-28";
 
+export type GuideImage = { src: string; alt: string; width: number; height: number; caption: string };
+
 export type GuideStep = {
   number: string;
   title: string;
   body: string;
   bullets?: string[];
-  image?: { src: string; alt: string; width: number; height: number; caption: string };
+  image?: GuideImage;
+  extraImages?: GuideImage[];
 };
 
 export type GuideUseCase = {
@@ -102,11 +105,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Schedule different playlists by time of day or day of the week",
           ],
           image: {
-            src: "/marketing/dashboard.webp",
-            alt: "Pekko dashboard showing screens, media library, and playlists",
-            width: 1280,
-            height: 800,
-            caption: "Manage media, playlists, schedules, and screen status from one dashboard.",
+            src: "/marketing/guides-v2/gallery-en.webp",
+            alt: "Pekko template gallery with business categories including restaurants, cafés, salons, retail stores, and gyms",
+            width: 1200,
+            height: 750,
+            caption: "Choose a template for your business or upload your own content.",
           },
         },
         {
@@ -119,12 +122,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Add one screen or pair multiple TVs across locations",
           ],
           image: {
-            src: "/marketing/how/pair.webp",
-            alt: "Pairing a TV screen in Pekko using a 6-digit code",
+            src: "/marketing/guides-v2/tv-pair-en.webp",
+            alt: "Pekko TV app showing an example six-digit code for connecting the TV",
             width: 1200,
-            height: 750,
-            caption: "Enter the 6-digit code shown on your TV to link it to your account.",
+            height: 675,
+            caption: "The TV app displays a six-digit pairing code.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/pair-web-en.webp",
+            alt: "Add a screen panel in the Pekko web dashboard with fields for the TV code and screen name",
+            width: 1200,
+            height: 294,
+            caption: "On the web, open My Screens and select Add screen.",
+          }],
         },
         {
           number: "03",
@@ -136,12 +146,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "No USB sticks, ladders, or reprinting required",
           ],
           image: {
-            src: "/marketing/how/publish.webp",
-            alt: "Publishing content to a paired TV screen in Pekko",
-            width: 1200,
-            height: 750,
-            caption: "Publish once—your screen updates automatically over Wi-Fi.",
+            src: "/marketing/guides-v2/phone-content-en.webp",
+            alt: "Pekko phone app showing a content picker with images and playlists for a TV",
+            width: 720,
+            height: 679,
+            caption: "Choose what to show from your phone.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/tv-play-en.webp",
+            alt: "Pekko TV app playing a sample restaurant menu with dish names and prices",
+            width: 1200,
+            height: 675,
+            caption: "After publishing, the TV plays your content automatically.",
+          }],
         },
       ],
       devicesHeading: "Which TV setup works best for your screen?",
@@ -174,7 +191,7 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
       finalBody: "Start your 14-day free trial with no credit card required and pair your first TV in minutes.",
       finalCtaLabel: "Start your 14-day free trial",
       finalCtaHref: "/signup",
-      heroImage: "/marketing/dashboard.webp",
+      heroImage: "/marketing/guides-v2/gallery-en.webp",
     },
     es: {
       eyebrow: "Guía de configuración",
@@ -222,11 +239,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Programa listas distintas según la hora del día o el día de la semana",
           ],
           image: {
-            src: "/marketing/dashboard.webp",
-            alt: "Panel de Pekko mostrando pantallas, biblioteca de medios y listas de reproducción",
-            width: 1280,
-            height: 800,
-            caption: "Administra medios, listas, horarios y estado de tus pantallas desde un solo panel.",
+            src: "/marketing/guides-v2/gallery-es.webp",
+            alt: "Galería de plantillas de Pekko con categorías para restaurantes, cafeterías, salones, tiendas y gimnasios",
+            width: 1200,
+            height: 750,
+            caption: "Elige una plantilla para tu negocio o sube tu propio contenido.",
           },
         },
         {
@@ -239,12 +256,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Conecta una sola TV o varias pantallas en distintas sucursales",
           ],
           image: {
-            src: "/marketing/how/pair.webp",
-            alt: "Vinculación de una pantalla de TV en Pekko con un código de 6 dígitos",
+            src: "/marketing/guides-v2/tv-pair-es.webp",
+            alt: "Aplicación de Pekko para TV mostrando un código de ejemplo de seis dígitos para conectar la TV",
             width: 1200,
-            height: 750,
-            caption: "Ingresa el código de 6 dígitos de tu TV para vincularla con tu cuenta.",
+            height: 675,
+            caption: "La aplicación de la TV muestra un código de vinculación de seis dígitos.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/pair-web-es.webp",
+            alt: "Panel Agregar una pantalla de Pekko en la web con campos para el código y el nombre de la TV",
+            width: 1200,
+            height: 293,
+            caption: "En la web, abre Mis pantallas y selecciona Agregar pantalla.",
+          }],
         },
         {
           number: "03",
@@ -256,12 +280,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Sin memorias USB, escaleras ni gastos de reimpresión",
           ],
           image: {
-            src: "/marketing/how/publish.webp",
-            alt: "Publicación de contenido en una pantalla vinculada en Pekko",
-            width: 1200,
-            height: 750,
-            caption: "Publica una vez y tu pantalla se actualiza automáticamente por Wi-Fi.",
+            src: "/marketing/guides-v2/phone-content-es.webp",
+            alt: "Aplicación móvil de Pekko mostrando imágenes y listas de reproducción para elegir el contenido de una TV",
+            width: 720,
+            height: 679,
+            caption: "Elige qué mostrar desde tu celular.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/tv-play-es.webp",
+            alt: "Aplicación de Pekko para TV reproduciendo un menú de ejemplo con platillos y precios",
+            width: 1200,
+            height: 675,
+            caption: "Después de publicar, la TV reproduce tu contenido automáticamente.",
+          }],
         },
       ],
       devicesHeading: "¿Qué opción de conexión te conviene según tu TV?",
@@ -294,7 +325,7 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
       finalBody: "Empieza tu prueba gratis de 14 días sin tarjeta de crédito y conecta tu primera TV en minutos.",
       finalCtaLabel: "Empieza tu prueba gratis de 14 días",
       finalCtaHref: "/signup",
-      heroImage: "/marketing/dashboard.webp",
+      heroImage: "/marketing/guides-v2/gallery-es.webp",
     },
   },
 
@@ -321,11 +352,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Try templates in your browser before creating an account",
           ],
           image: {
-            src: "/marketing/how/gallery.webp",
-            alt: "Pekko menu template gallery showing restaurant, café, and taqueria layouts",
+            src: "/marketing/guides-v2/menu-gallery-en.webp",
+            alt: "Pekko café templates for a coffee shop, bakery, and brunch restaurant, each with a Use this template button",
             width: 1200,
             height: 750,
-            caption: "Pick a restaurant or café template from the gallery to start fast.",
+            caption: "Filter the gallery and choose a template for your restaurant or café.",
           },
         },
         {
@@ -338,11 +369,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Already have a finished menu PDF or graphic? You can upload that too",
           ],
           image: {
-            src: "/marketing/how/editor.webp",
-            alt: "Pekko menu editor showing item names, prices, and live TV preview",
+            src: "/marketing/guides-v2/editor-en.webp",
+            alt: "Pekko menu editor with editable coffee shop items and prices beside a live TV preview",
             width: 1200,
             height: 750,
-            caption: "Type your items and prices and see the exact TV board update live.",
+            caption: "Edit your menu items and prices and watch the TV preview update.",
           },
         },
         {
@@ -355,12 +386,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Older TV or commercial HDMI display: plug in a Pekko Box",
           ],
           image: {
-            src: "/marketing/how/pair.webp",
-            alt: "Entering a 6-digit code to pair a restaurant Smart TV in Pekko",
+            src: "/marketing/guides-v2/tv-pair-en.webp",
+            alt: "Pekko TV app showing an example six-digit code for connecting the TV",
             width: 1200,
-            height: 750,
-            caption: "Pair your TV in seconds with a 6-digit code—no remote typing.",
+            height: 675,
+            caption: "The TV app displays a six-digit pairing code.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/phone-pair-en.webp",
+            alt: "Pekko phone app with the TV pairing code entered and the Pair button",
+            width: 720,
+            height: 881,
+            caption: "In the phone app, enter the code and tap Pair.",
+          }],
         },
         {
           number: "04",
@@ -372,12 +410,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Check online status for every TV from your phone",
           ],
           image: {
-            src: "/marketing/how/publish.webp",
-            alt: "Publishing a digital menu board to a paired Smart TV in Pekko",
-            width: 1200,
-            height: 750,
-            caption: "Publish directly to your dining room or counter TVs over Wi-Fi.",
+            src: "/marketing/guides-v2/phone-publish-en.webp",
+            alt: "Pekko phone app confirmation screen for publishing a restaurant menu to the TV",
+            width: 720,
+            height: 468,
+            caption: "Confirm Publish to TV to send your menu to the screen.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/tv-play-en.webp",
+            alt: "Pekko TV app playing a sample restaurant menu with dish names and prices",
+            width: 1200,
+            height: 675,
+            caption: "After publishing, the TV plays your content automatically.",
+          }],
         },
       ],
       devicesHeading: "How Pekko connects to your restaurant TV",
@@ -410,7 +455,7 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
       finalBody: "Pick a template, enter your items and prices, and see how it looks on a TV—free to try with no credit card.",
       finalCtaLabel: "Create my free menu",
       finalCtaHref: "/create",
-      heroImage: "/marketing/how/editor.webp",
+      heroImage: "/marketing/guides-v2/editor-en.webp",
     },
     es: {
       eyebrow: "Guía de menús para restaurantes",
@@ -434,11 +479,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Prueba las plantillas en tu navegador antes de crear una cuenta",
           ],
           image: {
-            src: "/marketing/how/gallery.webp",
-            alt: "Galería de plantillas de menú de Pekko para restaurantes, cafés y taquerías",
+            src: "/marketing/guides-v2/menu-gallery-es.webp",
+            alt: "Plantillas de Pekko para cafeterías, panaderías y restaurantes de brunch, cada una con el botón Usar esta plantilla",
             width: 1200,
             height: 750,
-            caption: "Elige una plantilla de restaurante o café en la galería para empezar rápido.",
+            caption: "Filtra la galería y elige una plantilla para tu restaurante o cafetería.",
           },
         },
         {
@@ -451,11 +496,11 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "¿Ya tienes un menú listo en PDF o imagen? También puedes subirlo",
           ],
           image: {
-            src: "/marketing/how/editor.webp",
-            alt: "Editor de menús de Pekko con nombres de platillos, precios y vista previa en vivo",
+            src: "/marketing/guides-v2/editor-es.webp",
+            alt: "Editor de menús de Pekko con productos y precios de una cafetería junto a la vista previa de la TV",
             width: 1200,
             height: 750,
-            caption: "Escribe tus platillos y precios y mira cómo se actualiza tu tablero al instante.",
+            caption: "Edita los productos y precios y mira cómo se actualiza la vista previa de la TV.",
           },
         },
         {
@@ -468,12 +513,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "TV anterior o pantalla comercial HDMI: conecta un Pekko Box",
           ],
           image: {
-            src: "/marketing/how/pair.webp",
-            alt: "Ingreso del código de 6 dígitos para vincular la Smart TV de un restaurante en Pekko",
+            src: "/marketing/guides-v2/tv-pair-es.webp",
+            alt: "Aplicación de Pekko para TV mostrando un código de ejemplo de seis dígitos para conectar la TV",
             width: 1200,
-            height: 750,
-            caption: "Vincula tu TV en segundos con un código de 6 dígitos, sin escribir con el control.",
+            height: 675,
+            caption: "La aplicación de la TV muestra un código de vinculación de seis dígitos.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/phone-pair-es.webp",
+            alt: "Aplicación móvil de Pekko con el código de la TV ingresado y el botón para vincularla",
+            width: 720,
+            height: 881,
+            caption: "En la aplicación móvil, ingresa el código y vincula tu TV.",
+          }],
         },
         {
           number: "04",
@@ -485,12 +537,19 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
             "Revisa desde tu celular que cada TV esté en línea y reproduciendo",
           ],
           image: {
-            src: "/marketing/how/publish.webp",
-            alt: "Publicación de un menú digital en una Smart TV vinculada en Pekko",
-            width: 1200,
-            height: 750,
-            caption: "Publica directo en las TVs de tu mostrador o comedor por Wi-Fi.",
+            src: "/marketing/guides-v2/phone-publish-es.webp",
+            alt: "Confirmación en la aplicación móvil de Pekko para publicar el menú de un restaurante en la TV",
+            width: 720,
+            height: 468,
+            caption: "Confirma Publicar en la TV para enviar tu menú a la pantalla.",
           },
+          extraImages: [{
+            src: "/marketing/guides-v2/tv-play-es.webp",
+            alt: "Aplicación de Pekko para TV reproduciendo un menú de ejemplo con platillos y precios",
+            width: 1200,
+            height: 675,
+            caption: "Después de publicar, la TV reproduce tu contenido automáticamente.",
+          }],
         },
       ],
       devicesHeading: "Cómo se conecta Pekko a la TV de tu restaurante",
@@ -523,7 +582,7 @@ export const GUIDES: Record<GuidePath, Record<Locale, GuideCopy>> = {
       finalBody: "Elige una plantilla, escribe tus platillos y precios, y mira cómo luce en una TV. Empieza gratis sin tarjeta de crédito.",
       finalCtaLabel: "Crea tu menú gratis",
       finalCtaHref: "/es/create",
-      heroImage: "/marketing/how/editor.webp",
+      heroImage: "/marketing/guides-v2/editor-es.webp",
     },
   },
 };
